@@ -1,5 +1,6 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { appPages, indexablePages, isServicePath, prerenderedAsset } from "../../shared/public-pages";
+import { entryCookie, entryLifetime, landingEntry } from "../../shared/acquisition";
 
 const port = 8080;
 const inactivityMs = 30 * 60 * 1000;
@@ -251,7 +252,15 @@ export default {
     }
     if (env.WEB && ["GET", "HEAD"].includes(request.method)) {
       const asset = await servePublicAssets(request, url, env.WEB);
-      if (asset) return asset;
+      if (asset) {
+        const entry = request.method === "GET" && asset.ok
+          ? landingEntry(url, request.headers.get("Cookie"), request.headers.get("Referer")) : undefined;
+        if (entry) {
+          asset.headers.append("Set-Cookie", `${entryCookie}=${entry}; Max-Age=${entryLifetime}; Path=/; HttpOnly; Secure; SameSite=Lax`);
+          asset.headers.set("Cache-Control", "private, no-store");
+        }
+        return asset;
+      }
     }
     if (env.PAYGATE_PUBLIC_URL && !hasProductionStorage(env)) {
       return Response.json({ ok: false, error: "PayGate402 is temporarily unavailable." }, {

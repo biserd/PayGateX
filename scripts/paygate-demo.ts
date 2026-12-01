@@ -15,6 +15,8 @@ import { type SellerOperation } from "../shared/paygate";
 import { network, asset } from "../server/paygate/payment";
 import { listen, sandbox, sandboxDatabase, secret } from "./paygate-sandbox";
 import type { Sql } from "../server/paygate/store";
+import { landingEntry } from "../shared/acquisition";
+import { sandboxArguments } from "../client/src/lib/test-arguments";
 
 const cleanup: Array<() => Promise<unknown>> = [];
 const serving = process.argv.includes("--serve");
@@ -116,7 +118,10 @@ try {
 
   async function seller(name: string) {
     const email = name + "@example.test";
-    await call("/api/auth/email/request", "POST", { email }, {}, 202);
+    const cookieHeader: Record<string, string> = name === "sandbox_seller" && d1 ? {
+      cookie: "paygate_entry=/docs/seller/dashboard|github|x402-quickstart",
+    } : {};
+    await call("/api/auth/email/request", "POST", { email }, cookieHeader, 202);
     const link = new URL(inbox.get(email)!);
     assert.equal(link.origin, origin);
     inbox.delete(email);
@@ -203,6 +208,26 @@ try {
   }
   weather = await publish(weather, wx);
   inventory = await publish(inventory, stock);
+  if (d1) {
+    const rows = await database.query<{ event: string; total: number }>(`
+      SELECT event, sum(total) AS total FROM paygate_funnel_daily
+      WHERE landing_path = '/docs/seller/dashboard' AND source = 'github' AND campaign = 'x402-quickstart'
+      GROUP BY event ORDER BY event`);
+    assert.deepEqual(rows.rows.map(({ event, total }) => [event, Number(total)]), [
+      ["first_publish", 1], ["link_sent", 1], ["sandbox_call", 2], ["sign_in", 1],
+    ]);
+    const cohort = await database.query<{ active: number }>(`SELECT count(*) AS active FROM paygate_activation
+      WHERE campaign = 'x402-quickstart' AND first_tested_at >= first_signed_in_at
+        AND first_published_at BETWEEN first_signed_in_at AND first_signed_in_at + 604800`);
+    assert.equal(Number(cohort.rows[0].active), 1);
+    assert.equal(landingEntry(new URL(origin + "/?utm_campaign=person@example.test"), null), "/|untagged|none");
+    assert.equal(landingEntry(new URL(origin + "/docs"), "paygate_entry=/|github|x402-quickstart"), undefined);
+    assert.deepEqual(sandboxArguments({ type: "object", required: ["city", "days", "optional"], properties: {
+      city: { type: "string", examples: ["Sofia"] }, days: { type: "integer", minimum: 2 },
+      optional: { type: "string", pattern: "^some-complex-id$" },
+    } }), { city: "Sofia", days: 2 });
+    say("first-touch conversion attribution across email redemption, one first publish per workspace, and suggested sandbox inputs");
+  }
   say("seller session and CI key; OpenAPI weather + authenticated inventory, sandbox tested and published");
   say("draft HTTP/MCP privacy, cross-tenant configuration and payout denial, encrypted credentials, destination validation");
 

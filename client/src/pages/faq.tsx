@@ -12,7 +12,7 @@ const questions = [
   {
     question: "How do I charge for my API?",
     answer: "Sign in with your email, enter your API URL or import an OpenAPI operation, and choose a price and a wallet to receive payments. Send a test request, then publish and share the links from your Dashboard.",
-    link: { href: "/docs/seller/api", label: "Read the setup guide" },
+    link: { href: "/docs/seller/dashboard", label: "Publish your first API from the Dashboard" },
   },
   {
     question: "How do my customers pay?",

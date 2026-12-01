@@ -25,4 +25,25 @@ The Docker-based deploy builds the API image. To deploy a Linux image from GitHu
 
 Run `npm run test:paygate:d1` with Node.js 22 to exercise the production API and D1 schema locally on a private test chain. The PostgreSQL fixture remains available via `npm run test:paygate`.
 
+## Activation reporting
+
+The production Worker records the first eligible public landing path for seven days in a first-party cookie. Recognized `utm_source` values include `github`, `linkedin`, `reddit`, `x`, `newsletter`, and `partner`. Supported `utm_campaign` values are `launch`, `x402-proxy`, `x402-quickstart`, and `x402-mcp-demo`. Share links with the appropriate tags for a campaign. Sign-in preserves the attribution on the server when the user opens the link in another browser.
+
+Apply migration `0002_activation.sql` before deploying the API container. The daily D1 table records link sends accepted by the email provider, successful sign-ins, successful sandbox calls, and the first publish per new workspace. The cohort starts with accounts created after the migration. Daily events and the cohort use UTC. Existing workspaces lack a historical first-sign-in timestamp. The funnel is first-party and can be compared with GA4 traffic and Search Console without sending account data to Google.
+
+```sh
+npx wrangler d1 execute paygate402-production --remote --config deploy/cloudflare/wrangler.production.jsonc --command "SELECT day, event, landing_path, source, campaign, total FROM paygate_funnel_daily ORDER BY day DESC, event;"
+```
+
+Use workspaces whose first sign-in is at least seven days old for a complete seven-day activation window.
+
+```sql
+SELECT landing_path, source, campaign, count(*) AS eligible,
+       sum(CASE WHEN first_published_at BETWEEN first_signed_in_at
+                    AND first_signed_in_at + 604800 THEN 1 ELSE 0 END) AS published_within_7_days
+FROM paygate_activation
+WHERE first_signed_in_at <= unixepoch() - 604800
+GROUP BY landing_path, source, campaign;
+```
+
 See [Cloudflare D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/), [Cloudflare custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/), and [Cloudflare Email Sending](https://developers.cloudflare.com/email-service/configuration/domains/).

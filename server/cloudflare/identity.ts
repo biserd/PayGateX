@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Express, Request, Response, NextFunction } from "express";
 import { z } from "zod";
+import { acquireFromCookie } from "../../shared/acquisition";
 import { apiKeyService } from "../services/api-key-service";
 import { randomIdPattern } from "../paygate/payment";
 import { sqliteNow } from "../paygate/store";
@@ -69,13 +70,15 @@ export function registerIdentity(app: Express, db: D1Sql, origin: string, mailer
     }
     const raw = token();
     const digest = hash(raw);
+    const entry = acquireFromCookie(req.get("cookie"));
     const [issued] = await db.batch([
       {
-        sql: `INSERT INTO auth_login_links (email, token_hash, issued_at, expires_at)
-              VALUES ($1, $2, unixepoch(), unixepoch() + 900)
+        sql: `INSERT INTO auth_login_links (email, token_hash, issued_at, expires_at, landing_path, source, campaign)
+              VALUES ($1, $2, unixepoch(), unixepoch() + 900, $3, $4, $5)
               ON CONFLICT (email) DO UPDATE SET token_hash = excluded.token_hash, issued_at = excluded.issued_at,
-                expires_at = excluded.expires_at WHERE issued_at <= unixepoch() - 60 RETURNING email`,
-        params: [email.data, digest],
+                expires_at = excluded.expires_at, landing_path = excluded.landing_path, source = excluded.source,
+                campaign = excluded.campaign WHERE issued_at <= unixepoch() - 60 RETURNING email`,
+        params: [email.data, digest, entry.landing, entry.source, entry.campaign],
       },
       { sql: "DELETE FROM auth_link_request_limits WHERE client_key IN (SELECT client_key FROM auth_link_request_limits WHERE window_ends_at <= unixepoch() LIMIT 100)" },
       { sql: "DELETE FROM auth_login_links WHERE email IN (SELECT email FROM auth_login_links WHERE expires_at <= unixepoch() LIMIT 100)" },
@@ -87,6 +90,10 @@ export function registerIdentity(app: Express, db: D1Sql, origin: string, mailer
         await db.query("DELETE FROM auth_login_links WHERE token_hash = $1", [digest]);
         return res.status(503).json({ error: "Sign-in email could not be sent. Try again shortly." });
       }
+      await db.query(`INSERT INTO paygate_funnel_daily (day, event, landing_path, source, campaign, total)
+        VALUES (date('now'), 'link_sent', $1, $2, $3, 1)
+        ON CONFLICT (day, event, landing_path, source, campaign) DO UPDATE SET total = total + 1`,
+        [entry.landing, entry.source, entry.campaign]).catch(() => console.warn("PayGate402 funnel count unavailable"));
     }
     res.status(202).json({ message: "Check your email for a sign-in link." });
   }));
