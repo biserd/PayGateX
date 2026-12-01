@@ -88,6 +88,11 @@ export default function PrivacyPolicy() {
               <p>
                 We use cookies and similar technologies for authentication, analytics, and platform functionality. You can control cookie preferences through your browser settings.
               </p>
+              <p className="mt-3">
+                A first-party cookie remembers the public page where you arrived and any recognized campaign for seven days.
+                We use those categories to measure sign-ins, sandbox calls, and first publishes. Conversion reports exclude
+                your email, sign-in link, wallet address, and API configuration.
+              </p>
             </section>
 
             <section>

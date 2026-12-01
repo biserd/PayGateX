@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { DocSection } from "./docsData";
+import mcpClientExample from "./examples/x402-mcp-client.mjs?raw";
 
 const linkStyle = "font-medium text-blue-700 underline underline-offset-4 hover:text-blue-900";
 
@@ -90,6 +91,7 @@ function ReferenceTable({ columns, rows }: { columns: [string, string]; rows: [s
 function SellerApiGuide() {
   return (
     <div className="space-y-9 leading-relaxed text-slate-700">
+      <p>For your first operation, <a href="/docs/seller/dashboard" className={linkStyle}>publish an API from the Dashboard</a> to see the setup, sandbox call, and connection links.</p>
       <GuideSection id="get-an-api-key" title="Get an API key">
         <p><a className={linkStyle} href="/auth">Sign in with your email</a>, then create a key under <a className={linkStyle} href="/api-keys">Dashboard → API keys</a>. Save the key when it appears and store it as <code>SELLER_KEY</code> in your CI secret store. You can revoke it from the same page.</p>
         <p>Send <code>Authorization: Bearer $SELLER_KEY</code> with each automation request and <code>Content-Type: application/json</code> for JSON bodies. A key can change operations, prices, and payout addresses in its workspace. The Dashboard uses the same API with your sign-in session.</p>
@@ -131,6 +133,13 @@ function SellerApiGuide() {
 function BuyerPaymentsGuide() {
   return (
     <div className="space-y-9 leading-relaxed text-slate-700">
+      <GuideSection id="base-sepolia-mcp" title="Run an x402 MCP call on Base Sepolia">
+        <p>Use Node.js 22 and a dedicated test wallet funded with Base Sepolia test USDC. <a className={linkStyle} href="/docs/seller/dashboard">Publish a test operation</a> to get an MCP URL and tool name. Copy the payout address and arguments from your configuration. For a forecast operation at 0.02 USDC, set <code>MAX_USDC=0.02</code> and <code>TOOL_INPUT={'{"city":"Sofia","days":2}'}</code>.</p>
+        <Example label="Install the client packages" code="npm install @modelcontextprotocol/sdk@1.32.2 @x402/core@2.31.0 @x402/evm@2.31.0 @x402/mcp@2.31.0 viem@2.46.2" />
+        <p>Save the example as <code>x402-mcp-client.mjs</code>. Set <code>MCP_URL</code>, <code>TOOL_NAME</code>, <code>TOOL_INPUT</code>, <code>PAY_TO</code>, and <code>MAX_USDC</code> in your local environment. Load <code>BUYER_TEST_KEY</code> from your local secret store. Run <code>node x402-mcp-client.mjs</code>.</p>
+        <Example label="Payment-aware MCP client for Base Sepolia" code={mcpClientExample.trim()} />
+        <p>The client lists the tool and input schema, approves a quote within your price limit, then reads the result and receipt from the same purchase. A successful result has state <code>succeeded</code> and a settlement transaction in <code>receipt.transaction</code>. The recovery URL contains a private credential.</p>
+      </GuideSection>
       <GuideSection id="pay-for-a-call" title="Preview and pay for a call">
         <ol className="list-decimal space-y-3 pl-5">
           <li>Open the published HTTP URL with <code>GET</code> to view its input schema, price, network, and payout address. Over MCP, use <code>tools/list</code> to view the tool, schema, and price.</li>
@@ -164,6 +173,47 @@ function BuyerPaymentsGuide() {
   );
 }
 
+function DashboardGuide() {
+  return (
+    <div className="space-y-8 leading-relaxed text-slate-700">
+      <p>Bring an HTTPS endpoint you control, realistic test inputs, and an EVM address for Base Sepolia test USDC. <a href="/auth" className={linkStyle}>Connect your API</a> using a one-time email link.</p>
+      <GuideSection id="connect" title="Connect and price your API">
+        <p>In <strong>Paid tools</strong>, select <strong>New operation</strong>. Enter your endpoint manually or choose <strong>Import OpenAPI JSON</strong>. Select the method and path, then click <strong>Load operation</strong> to populate the inputs and mappings.</p>
+        <p>Add a description, price per call, and payout wallet. Use <strong>Upstream authentication</strong> if your API requires a credential. Choose <strong>Save draft</strong> to open the sandbox. Read the <a href="/docs/seller/api-monetization" className={linkStyle}>API pricing models guide</a> for context on choosing a price.</p>
+      </GuideSection>
+      <GuideSection id="test" title="Run a sandbox call">
+        <p>Review <strong>Sample arguments (JSON)</strong>. Replace suggested values with test inputs your upstream accepts, then click <strong>Run sandbox call</strong>. This calls your upstream without payment. For endpoints that write data, use a test environment.</p>
+        <Example label="Sample arguments" code={'{\n  "city": "Sofia",\n  "days": 2\n}'} />
+        <p>After a successful result, choose <strong>Continue to publish</strong>. If the test fails, check the displayed error and correct your inputs or configuration.</p>
+      </GuideSection>
+      <GuideSection id="publish" title="Publish and copy the HTTP and MCP links">
+        <p>Click <strong>Publish tool</strong> and copy the HTTP endpoint or MCP server URL and tool name. Opening the HTTP endpoint with GET shows the price and schema. Use the <a href="/docs/seller/buyer-payments#base-sepolia-mcp" className={linkStyle}>x402 MCP testnet guide</a> to make a paid test call and recover its receipt.</p>
+      </GuideSection>
+      <p><a href="/auth" className={linkStyle}>Connect your API</a> · <a href="/docs/seller/api" className={linkStyle}>Automate the same steps from CI</a></p>
+    </div>
+  );
+}
+
+function MonetizationGuide() {
+  return (
+    <div className="space-y-8 leading-relaxed text-slate-700">
+      <p>Choose a billing model based on who calls your API and how often. An occasional caller may want to buy a single response. A team with predictable traffic may want an allowance or a monthly invoice.</p>
+      <GuideSection id="billing-models" title="Choose a way to charge for API access">
+        <ReferenceTable columns={["Model", "When it fits"]} rows={[
+          ["Per call", "Each response has a clear unit of value and customers can authorize payment on demand."],
+          ["Prepaid credits", "Repeat customers want a spending limit and can fund their balance in advance."],
+          ["Subscription", "Customers pay for predictable access, an included allowance, or ongoing support."],
+          ["Metered invoicing", "B2B customers need consolidated invoices or usage-based contracts."],
+        ]} />
+      </GuideSection>
+      <GuideSection id="price-a-call" title="Set a price and test the purchase">
+        <p>Start with a read-only operation. Account for the upstream cost, failed calls, support, and the volume you expect. Make the price and required inputs visible before payment, then verify how a caller can recover a paid response after a disconnect.</p>
+        <p>PayGate402 supports per-call x402 testing with Base Sepolia USDC. <a href="/#try-demo" className={linkStyle}>Try a sample call</a>, then use the <a href="/docs/seller/dashboard" className={linkStyle}>Dashboard walkthrough</a> to test your own HTTPS endpoint.</p>
+      </GuideSection>
+    </div>
+  );
+}
+
 export const sellerDocs: DocSection = {
   title: "API setup and payments",
   slug: "seller",
@@ -178,10 +228,22 @@ export const sellerDocs: DocSection = {
     },
     {
       slug: "buyer-payments",
-      title: "Call a paid API",
+      title: "Test x402 HTTP and MCP Payments on Base Sepolia",
       summary: "Inspect an operation, pay over HTTP or MCP, and retrieve results and receipts.",
       seoDescription: "Call a PayGate402 endpoint with an x402 HTTP client or payment-aware MCP client. Check the test USDC price and recover your result and receipt.",
       content: <BuyerPaymentsGuide />,
+    },
+    {
+      slug: "dashboard",
+      title: "Publish Your First x402 API from the Dashboard",
+      summary: "Connect an HTTPS API, run a sandbox call, and publish paid HTTP and MCP links.",
+      content: <DashboardGuide />,
+    },
+    {
+      slug: "api-monetization",
+      title: "API Monetization Models and When to Charge Per Call",
+      summary: "Compare pay-per-call access, prepaid credits, subscriptions, and metered invoicing.",
+      content: <MonetizationGuide />,
     },
   ],
 };

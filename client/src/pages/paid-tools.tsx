@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { sandboxArguments } from "@/lib/test-arguments";
 import type { Activity, OperationInput, SellerOperation, UpstreamAuth } from "@shared/paygate";
 
 const api = "/api/seller/v1/operations";
@@ -75,7 +76,7 @@ export default function PaidTools() {
     setMappings(pretty(d.mappings));
     setSecret("");
     setAuthType(op?.hasAuth ? "keep" : "none");
-    setSample("{}");
+    setSample(pretty(sandboxArguments(d.inputSchema)));
     setTest(undefined);
     setError("");
     setStep(op?.tested ? 3 : op ? 2 : 1);
@@ -102,6 +103,9 @@ export default function PaidTools() {
       setSecret("");
       setAuthType(op.hasAuth ? "keep" : "none");
       setTest(undefined);
+      if (!selected || pretty(op.inputSchema) !== pretty(selected.inputSchema)) {
+        setSample(pretty(sandboxArguments(op.inputSchema)));
+      }
       await refresh(op);
       setStep(2);
     });
@@ -124,6 +128,7 @@ export default function PaidTools() {
       <div>
         <h1 className="text-3xl font-semibold tracking-tight" data-testid="page-title">Paid tools</h1>
         <p className="mt-2 text-slate-600">Publish the API you already run as a paid HTTP endpoint and MCP tool.</p>
+        <a href="/docs/seller/dashboard" className="mt-2 inline-block text-sm font-medium text-blue-700 underline underline-offset-4">Dashboard setup guide</a>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <select aria-label="Select an operation" className={selectClass + " max-w-sm"} value={selected?.id ?? ""}
@@ -184,7 +189,7 @@ export default function PaidTools() {
         {selected?.status === "published" && <p className="text-sm text-slate-600">Saving a new configuration unpublishes this operation until the new configuration passes a sandbox call.</p>}
       </Panel>}
       {step === 2 && selected && <Panel title="2. Test the upstream">
-        <p className="text-sm text-slate-600">This makes a real request to your configured upstream and skips payment. Use test data for operations that change records.</p>
+        <p className="text-sm text-slate-600">Review the suggested values and fill in any missing inputs. The sandbox sends a real request to your upstream without payment. Use test data for operations that change records.</p>
         <Field label="Sample arguments (JSON)"><Textarea className="font-mono" rows={6} value={sample} onChange={e => setSample(e.target.value)} /></Field>
         <Button disabled={busy} onClick={() => void act(async () => {
           const result = await send<{ ok: boolean }>("POST", `${api}/${selected.id}/test`, { revision: selected.revision, input: JSON.parse(sample) });
