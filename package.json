@@ -12,6 +12,9 @@
     "db:push": "drizzle-kit push",
     "db:paygate": "node scripts/migrate-paygate.mjs",
     "check:paygate": "tsc -p tsconfig.paygate.json",
+    "check:seo": "node --experimental-strip-types scripts/check-paygate-seo.mjs",
+    "deploy:paygate:production": "npx --yes wrangler@4.162.0 deploy --keep-vars --containers-rollout=immediate",
+    "postdeploy:paygate:production": "npm run check:seo",
     "demo:paygate": "tsx scripts/paygate-demo.ts",
     "test:paygate": "tsx scripts/paygate-demo.ts",
     "test:paygate:d1": "tsx scripts/paygate-demo.ts --d1"

@@ -15,15 +15,23 @@ npx wrangler d1 migrations apply paygate402-production --remote --config deploy/
 npx wrangler secret put PAYGATE_SECRET_KEY --config deploy/cloudflare/wrangler.production.jsonc
 npm ci
 npm run build
-npx wrangler deploy --containers-rollout=immediate --config deploy/cloudflare/wrangler.production.jsonc
+npm run deploy:paygate:production -- --config deploy/cloudflare/wrangler.production.jsonc
 ```
 
-The Docker-based deploy builds the API image. To deploy a Linux image from GitHub Actions, publish its artifact to the Cloudflare registry, set `containers[0].image` to the immutable revision tag in a deployment copy of the Wrangler configuration, and deploy that copy. Keep the migrations directory relative to its configuration or use an absolute path.
+The Docker-based deploy builds the API image. To deploy a Linux image from GitHub Actions, publish its artifact to the Cloudflare registry, set `containers[0].image` to the immutable revision tag in a deployment copy of the Wrangler configuration, and pass that copy to the same deploy command. Keep the migrations directory relative to its configuration or use an absolute path.
 
-4. Verify HTTPS, `/healthz` returning `{"ok":true,"database":"d1"}`, the sitemap, and the `www` redirect. Request and redeem a sign-in email in a test inbox. Publish a tool against a safe test upstream and verify price disclosure, MCP discovery, and purchase recovery. The live release currently supports only Base Sepolia testnet USDC.
+4. Verify `/healthz` returns `{"ok":true,"database":"d1"}`. Request and redeem a sign-in email in a test inbox. Publish a tool against a safe test upstream and verify price disclosure, MCP discovery, and purchase recovery. The live release currently supports only Base Sepolia testnet USDC.
 5. Confirm a page view in GA4 Realtime for its existing web stream `G-37XNGFDSN4`. Check `https://paygate402.com/sitemap.xml` in the verified Search Console Domain property.
 
 Run `npm run test:paygate:d1` with Node.js 22 to exercise the production API and D1 schema locally on a private test chain. The PostgreSQL fixture remains available via `npm run test:paygate`.
+
+## Post-deploy SEO checks
+
+The production deploy command runs `npm run check:seo` after Wrangler succeeds. The check uses public HTTP requests and needs Node.js 22. It compares the live sitemap to the release route list and checks Googlebot access, indexability, canonical URLs, rendered headings, unique page metadata, internal links, the `www` redirect, and `noindex` on sign-in, Dashboard, and missing pages.
+
+After a Cloudflare dashboard or direct Wrangler release, run `npm run check:seo` from the deployed revision, or run **PayGate402 production SEO checks** in GitHub Actions on that ref. A check failure returns a nonzero exit code after the release and identifies the affected URLs. Resolve the finding and rerun the check. Use [Search Console URL Inspection](https://search.google.com/search-console?resource_id=sc-domain%3Apaygate402.com) for Google's crawl and index status.
+
+The checks call no paid APIs. Backlink research runs on demand. Log each DataForSEO task's cost under the PayGate402 project and keep the project below $5 per calendar month. Limit returned rows before each request and count the maximum quoted cost against the remaining budget.
 
 ## Activation reporting
 
