@@ -18,11 +18,21 @@ export async function registerPublicDemo(app: Express, db: D1Sql, origin: string
     price: publicDemo.price,
     payTo,
   };
-  // This workspace is reserved for the public sample and has no seller login.
-  // Keep a paused operation paused across container restarts.
-  await db.query(`INSERT INTO paygate_operations (id, org_id, config, status, tested_revision)
-    VALUES ($1, 'paygate402-public-demo', $2, 'published', 1) ON CONFLICT(id) DO NOTHING`,
-    [publicDemo.id, config]);
+  // The reserved identity has no valid email address. Keep the operation's
+  // existing status on restart so an operator can pause new purchases.
+  const workspace = "paygate402-public-demo";
+  await db.batch([
+    {
+      sql: `INSERT INTO seller_users (id, email, username, role)
+        VALUES ($1, $1, $1, 'viewer') ON CONFLICT(id) DO NOTHING`,
+      params: [workspace],
+    },
+    {
+      sql: `INSERT INTO paygate_operations (id, org_id, config, status, tested_revision)
+        VALUES ($1, $2, $3, 'published', 1) ON CONFLICT(id) DO NOTHING`,
+      params: [publicDemo.id, workspace, config],
+    },
+  ]);
 
   app.get(publicDemo.upstreamPath, (req, res) => {
     const result = publicDemoForecast(req.query.city, Number(req.query.days));
