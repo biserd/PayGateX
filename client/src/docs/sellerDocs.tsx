@@ -2,6 +2,9 @@ import type { ReactNode } from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { DocSection } from "./docsData";
 import mcpClientExample from "./examples/x402-mcp-client.mjs?raw";
+import demoClientExample from "./examples/paygate402-public-demo.mjs?raw";
+import { publicDemo } from "@shared/public-demo";
+import { siteOrigin } from "@shared/public-pages";
 
 const linkStyle = "font-medium text-blue-700 underline underline-offset-4 hover:text-blue-900";
 
@@ -130,9 +133,46 @@ function SellerApiGuide() {
   );
 }
 
+function TestnetDemoGuide() {
+  const http = siteOrigin + "/x402/tools/" + publicDemo.id;
+  const mcp = siteOrigin + "/mcp/" + publicDemo.id;
+  return (
+    <div className="space-y-9 leading-relaxed text-slate-700">
+      <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-5">
+        <p>Request a synthetic weather forecast for Sofia or Lisbon. Both HTTP and MCP cost <strong>{publicDemo.price} test USDC per call on Base Sepolia</strong>. Inspect the tool and price without a wallet or PayGate402 account.</p>
+        <a href={http} className={linkStyle}>Inspect the live HTTP price and inputs</a>
+      </div>
+      <GuideSection id="connect" title="Connect to the sample">
+        <ReferenceTable columns={["Transport", "Connection"]} rows={[
+          ["HTTP", <><code className="break-all">{http}</code><p>Send JSON with POST. An unsigned request returns HTTP 402.</p></>],
+          ["MCP", <><code className="break-all">{mcp}</code><p>Use Streamable HTTP and call <code>{publicDemo.name}</code>. A standard MCP client can list the tool and its price.</p></>],
+          ["Arguments", <code>{JSON.stringify(publicDemo.input)}</code>],
+          ["Test USDC recipient", <code className="break-all">{publicDemo.payTo}</code>],
+        ]} />
+      </GuideSection>
+      <GuideSection id="make-a-call" title="Run a testnet payment">
+        <p>Use Node.js 22. Save the client below as <code>paygate402-public-demo.mjs</code> in a local folder. Run <code>inspect</code> to check both transports before authorizing a payment.</p>
+        <Example label="Install and check metadata" code={"npm install @modelcontextprotocol/sdk@1.32.2 @x402/core@2.31.0 @x402/evm@2.31.0 @x402/fetch@2.31.0 @x402/mcp@2.31.0 viem@2.46.2\nnode paygate402-public-demo.mjs inspect"} />
+        <p>Fund a dedicated test wallet with <a className={linkStyle} href="https://faucet.circle.com/">Base Sepolia test USDC</a> and load its private key as <code>BUYER_TEST_KEY</code> in your local environment. Each command below authorizes one {publicDemo.price} test-USDC call.</p>
+        <Example label="Make one paid sample call" code={"# HTTP\nnode paygate402-public-demo.mjs http\n\n# MCP\nnode paygate402-public-demo.mjs mcp"} />
+        <details className="space-y-3">
+          <summary className="cursor-pointer font-medium text-blue-700">Show the HTTP and MCP client script</summary>
+          <Example label="paygate402-public-demo.mjs" code={demoClientExample.trim()} />
+        </details>
+      </GuideSection>
+      <GuideSection id="recover" title="Retrieve the original result and receipt">
+        <p>The client saves a private recovery file before signing. Use that file after a disconnect to check the same purchase without another payment. Keep the recovery file out of shared folders and source control.</p>
+        <Example label="Recover an existing purchase" code="node paygate402-public-demo.mjs recover paygate402-purchase-<purchase-id>.json" />
+        <p>Review the <a href="/docs/seller/buyer-payments#recover-a-purchase" className={linkStyle}>purchase states</a> if the receipt or result is still pending, or <a href="/#try-demo" className={linkStyle}>run the free browser simulation</a> to see an example with no wallet.</p>
+      </GuideSection>
+    </div>
+  );
+}
+
 function BuyerPaymentsGuide() {
   return (
     <div className="space-y-9 leading-relaxed text-slate-700">
+      <p><a href={publicDemo.guidePath} className={linkStyle}>Try the live Base Sepolia demo</a> using the same sample over HTTP and MCP.</p>
       <GuideSection id="base-sepolia-mcp" title="Run an x402 MCP call on Base Sepolia">
         <p>Use Node.js 22 and a dedicated test wallet funded with Base Sepolia test USDC. <a className={linkStyle} href="/docs/seller/dashboard">Publish a test operation</a> to get an MCP URL and tool name. Copy the payout address and arguments from your configuration. For a forecast operation at 0.02 USDC, set <code>MAX_USDC=0.02</code> and <code>TOOL_INPUT={'{"city":"Sofia","days":2}'}</code>.</p>
         <Example label="Install the client packages" code="npm install @modelcontextprotocol/sdk@1.32.2 @x402/core@2.31.0 @x402/evm@2.31.0 @x402/mcp@2.31.0 viem@2.46.2" />
@@ -219,6 +259,13 @@ export const sellerDocs: DocSection = {
   slug: "seller",
   description: "Automate operations, publish HTTP and MCP tools, and recover paid calls.",
   pages: [
+    {
+      slug: "testnet-demo",
+      title: "Try the Base Sepolia Demo over HTTP and MCP",
+      summary: "Inspect a live quote, make a sample payment with test USDC, and recover the result and receipt.",
+      seoDescription: "Try the same public x402 operation over HTTP and MCP using Base Sepolia test USDC. Inspect the price before payment and recover the receipt.",
+      content: <TestnetDemoGuide />,
+    },
     {
       slug: "api",
       title: "Automate API setup",

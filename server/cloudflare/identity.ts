@@ -19,15 +19,15 @@ const sessionSeconds = 7 * 24 * 60 * 60;
 const keyFields = `id, org_id AS orgId, name, prefix, created_at AS createdAt, revoked_at AS revokedAt,
   CASE WHEN revoked_at IS NULL THEN 1 ELSE 0 END AS isActive`;
 
-export async function takeRequestSlot(db: D1Sql, key: string, maximum: number) {
+export async function takeRequestSlot(db: D1Sql, key: string, maximum: number, windowSeconds = 900) {
   const limit = await db.query(
     `INSERT INTO auth_link_request_limits (client_key, window_ends_at, requests)
-     VALUES ($1, unixepoch() + 900, 1)
+     VALUES ($1, unixepoch() + $3, 1)
      ON CONFLICT (client_key) DO UPDATE SET
        requests = CASE WHEN window_ends_at <= unixepoch() THEN 1 ELSE requests + 1 END,
        window_ends_at = CASE WHEN window_ends_at <= unixepoch() THEN excluded.window_ends_at ELSE window_ends_at END
      WHERE window_ends_at <= unixepoch() OR requests < $2 RETURNING requests`,
-    [hash(key), maximum],
+    [hash(key), maximum, windowSeconds],
   );
   return limit.rows.length > 0;
 }
