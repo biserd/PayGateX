@@ -5,6 +5,8 @@ import { registerPaygate } from "../paygate/routes";
 import { paygateRuntime, type PaygateTestFixtures } from "../paygate/runtime";
 import type { D1Sql } from "./d1";
 import { registerIdentity, takeRequestSlot, type SignInMailer } from "./identity";
+import { registerPublicDemo } from "./public-demo";
+import { siteOrigin } from "../../shared/public-pages";
 
 const contact = z.object({
   name: z.string().trim().min(1).max(150),
@@ -20,6 +22,7 @@ export async function registerCloudflareApi(app: Express, options: {
   mailer: SignInMailer;
   fixtures?: PaygateTestFixtures;
   contactBridge?: string;
+  demoTestPayTo?: string;
 }) {
   const { db, origin, key, mailer, fixtures, contactBridge } = options;
   const runtime = await paygateRuntime(origin, key, fixtures);
@@ -38,6 +41,9 @@ export async function registerCloudflareApi(app: Express, options: {
   });
 
   const identity = registerIdentity(app, db, origin, mailer);
+  if (origin === siteOrigin || (fixtures && options.demoTestPayTo)) {
+    await registerPublicDemo(app, db, origin, options.demoTestPayTo);
+  }
   registerPaygate(app, {
     ...runtime, store: new PaygateStore(db, "sqlite"), identity, getSeller: identity.seller,
   });

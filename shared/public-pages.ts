@@ -3,7 +3,7 @@ export const siteOrigin = "https://paygate402.com";
 export const indexablePages = new Set([
   "/", "/about", "/faq", "/contact", "/privacy", "/terms",
   "/docs", "/docs/seller/api", "/docs/seller/buyer-payments",
-  "/docs/seller/dashboard", "/docs/seller/api-monetization",
+  "/docs/seller/dashboard", "/docs/seller/api-monetization", "/docs/seller/testnet-demo",
 ]);
 
 export const appPages = new Set([

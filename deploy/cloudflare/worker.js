@@ -1,6 +1,7 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { appPages, indexablePages, isServicePath, prerenderedAsset } from "../../shared/public-pages";
 import { entryCookie, entryLifetime, landingEntry } from "../../shared/acquisition";
+import { publicDemo, publicDemoForecast } from "../../shared/public-demo";
 
 const port = 8080;
 const inactivityMs = 30 * 60 * 1000;
@@ -249,6 +250,12 @@ export default {
       return new Response(request.method === "HEAD" ? null : "This page has been removed.", {
         status: 410, headers: { "X-Robots-Tag": "noindex" },
       });
+    }
+    if (env.PAYGATE_PUBLIC_URL && url.pathname === publicDemo.upstreamPath && request.method === "GET") {
+      const result = publicDemoForecast(url.searchParams.get("city"), Number(url.searchParams.get("days")));
+      const headers = { "X-Robots-Tag": "noindex", "Cache-Control": result ? "public, max-age=3600" : "no-store" };
+      return result ? Response.json(result, { headers }) :
+        Response.json({ error: "Choose Sofia or Lisbon and one or two days." }, { status: 400, headers });
     }
     if (env.WEB && ["GET", "HEAD"].includes(request.method)) {
       const asset = await servePublicAssets(request, url, env.WEB);

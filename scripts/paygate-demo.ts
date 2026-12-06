@@ -17,6 +17,7 @@ import { listen, sandbox, sandboxDatabase, secret } from "./paygate-sandbox";
 import type { Sql } from "../server/paygate/store";
 import { landingEntry } from "../shared/acquisition";
 import { sandboxArguments } from "../client/src/lib/test-arguments";
+import { publicDemo, publicDemoForecast } from "../shared/public-demo";
 
 const cleanup: Array<() => Promise<unknown>> = [];
 const serving = process.argv.includes("--serve");
@@ -81,7 +82,8 @@ try {
   const { sendSignInLink } = await import("../server/email-service");
   const fixtures = {
     facilitatorUrl: demo.facilitatorUrl, rpcUrl: demo.rpc,
-    upstreamOrigins: [demo.weather, demo.inventory], timeoutMs: previewOrigin ? 1500 : 500,
+    upstreamOrigins: [demo.weather, demo.inventory, ...(d1 && !serving ? [localOrigin] : [])],
+    timeoutMs: previewOrigin ? 1500 : 500,
   };
   const mailer = {
     available: () => !containerPreview || !ready || Boolean(emailBridge),
@@ -103,7 +105,10 @@ try {
     const { registerCloudflareApi } = await import("../server/cloudflare/api");
     const sqlite = await sqliteFixture(cleanup);
     database = sqlite;
-    await registerCloudflareApi(app, { db: sqlite, origin, key: demo.encryptionKey, mailer, fixtures });
+    await registerCloudflareApi(app, {
+      db: sqlite, origin, key: demo.encryptionKey, mailer, fixtures,
+      demoTestPayTo: !serving ? demo.seller.address : undefined,
+    });
   } else {
     await sandboxDatabase(cleanup);
     const { pool } = await import("../server/db");
@@ -384,6 +389,54 @@ try {
   await call("/api/keys/" + outsider.keyId, "DELETE", undefined, { cookie: outsider.cookie });
   await call(api, "GET", undefined, outsider.bearer, 401);
   say("price edits, stale-quote rejection, pause, purchase recovery, metering and key revocation");
+
+  if (d1 && !serving) {
+    const sampleHttp = origin + "/x402/tools/" + publicDemo.id;
+    const sampleMcp = origin + "/mcp/" + publicDemo.id;
+    const sample = (await call(sampleHttp)).data;
+    const forecast = publicDemoForecast(publicDemo.input.city, publicDemo.input.days);
+    assert.equal(sample.name, publicDemo.name);
+    assert.equal(sample.payment.amount, "20000");
+    assert.equal(sample.payment.payTo, demo.seller.address);
+    assert.equal(sample.mcp, sampleMcp);
+    await call(`${api}/${publicDemo.id}`, "GET", undefined, owner.bearer, 404);
+
+    const first = await quote(sampleHttp, publicDemo.input);
+    const signedSample = await buyerPayment.createPaymentPayload(first.requirement);
+    const sampleResult = await (await gatewayFetch(sampleHttp, init(publicDemo.input, signedSample))).json();
+    assert.equal(sampleResult.state, "succeeded");
+    assert.deepEqual(sampleResult.result, forecast);
+    assert.equal((await call(first.body.recoveryUrl)).data.receipt.transaction, sampleResult.receipt.transaction);
+
+    const sampleClient = new Client({ name: "paygate402-public-sample-test", version: "1.0.0" });
+    cleanup.push(() => sampleClient.close());
+    let sampleRecoveryUrl: string | undefined;
+    const paidSample = wrapMCPClientWithPayment(sampleClient, buyerPayment, {
+      onPaymentRequested({ paymentRequired }) {
+        sampleRecoveryUrl = paymentRequired.resource.url;
+        return paymentRequired.accepts[0].amount === "20000";
+      },
+    });
+    await paidSample.connect(new StreamableHTTPClientTransport(new URL(sampleMcp)));
+    const listed = (await sampleClient.listTools()).tools[0];
+    assert.equal(listed.name, sample.name);
+    assert.deepEqual(listed.inputSchema, sample.inputSchema);
+    const purchase = await paidSample.callTool(sample.name, publicDemo.input);
+    assert.equal(purchase.paymentMade, true);
+    assert(sampleRecoveryUrl);
+    const recoveredSample = (await call(sampleRecoveryUrl)).data;
+    assert.deepEqual(recoveredSample.result, forecast);
+    assert.equal(recoveredSample.receipt.transaction, purchase.paymentResponse?.transaction);
+    assert.notEqual(recoveredSample.purchaseId, sampleResult.purchaseId);
+    assert.equal(await demo.balance(demo.seller.address), 240_000n);
+
+    for (let i = 0; i < 6; i++) await quote(sampleHttp, publicDemo.input);
+    await call(sampleHttp, "POST", publicDemo.input, {}, 429);
+    const duplicate = await (await gatewayFetch(sampleHttp, init(publicDemo.input, signedSample))).json();
+    assert.equal(duplicate.receipt.transaction, sampleResult.receipt.transaction);
+    assert.equal(await demo.balance(demo.seller.address), 240_000n);
+    say("public forecast over HTTP and MCP, payout, private recovery, seller isolation, and quote limit with paid replay");
+  }
 
   if (serving) {
     weather = (await call(pathFor(weather) + "/price", "PATCH", { revision: weather.revision, price: "0.02" }, owner.bearer)).data;

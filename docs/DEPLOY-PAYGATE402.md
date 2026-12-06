@@ -33,6 +33,12 @@ After a Cloudflare dashboard or direct Wrangler release, run `npm run check:seo`
 
 The checks call no paid APIs. Backlink research runs on demand. Log each DataForSEO task's cost under the PayGate402 project and keep the project below $5 per calendar month. Limit returned rows before each request and count the maximum quoted cost against the remaining budget.
 
+## Public Base Sepolia sample
+
+The [testnet demo](https://paygate402.com/docs/seller/testnet-demo) publishes one read-only forecast operation over both HTTP and MCP. It uses the existing Worker, container, D1 database, and configured Base Sepolia facilitator. The forecast fixture runs in the Worker without a weather provider. New quotes are limited to eight per client per 15 minutes and 120 across the demo per rolling 24-hour window. Recovery and signed retries retain the existing purchase behavior.
+
+The container creates the demo operation on first startup with a reserved workspace and stable ID. Set that row's status to `paused` to stop new demo purchases while keeping existing receipts accessible. Container restarts preserve the row and its status. After deployment, run `node client/src/docs/examples/paygate402-public-demo.mjs inspect` from an installed checkout to verify live metadata on both transports without a wallet.
+
 ## Activation reporting
 
 The production Worker records the first eligible public landing path for seven days in a first-party cookie. Recognized `utm_source` values include `github`, `linkedin`, `reddit`, `x`, `newsletter`, and `partner`. Supported `utm_campaign` values are `launch`, `x402-proxy`, `x402-quickstart`, and `x402-mcp-demo`. Share links with the appropriate tags for a campaign. Sign-in preserves the attribution on the server when the user opens the link in another browser.
