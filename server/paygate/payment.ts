@@ -62,7 +62,7 @@ export function paymentService(facilitator: FacilitatorClient, rpcUrl = base.rpc
           if (log.blockNumber === null || toBlock < log.blockNumber + 2n || !log.transactionHash) continue;
           const receipt = await rpc.getTransactionReceipt({ hash: log.transactionHash });
           if (receipt.status !== "success") continue;
-          const matching = receipt.logs.filter(l => l.address.toLowerCase() === token.toLowerCase());
+          const matching = receipt.logs.filter((l: {address:string}) => l.address.toLowerCase() === token.toLowerCase());
           if (parseEventLogs({ abi: [transfer], logs: matching }).some(l =>
             l.args.from.toLowerCase() === from.toLowerCase() &&
             l.args.to.toLowerCase() === a.to.toLowerCase() && l.args.value === BigInt(a.value))) {

@@ -1,15 +1,16 @@
+import { catalogResponse, monitor } from "./catalog.js";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { appPages, indexablePages, isServicePath, prerenderedAsset } from "../../shared/public-pages";
 import { entryCookie, entryLifetime, landingEntry } from "../../shared/acquisition";
 import { publicDemo, publicDemoForecast } from "../../shared/public-demo";
 
 const port = 8080;
-const inactivityMs = 30 * 60 * 1000;
+const inactivityMs = 10 * 60 * 1000;
 const retrySeconds = 5;
 const emailHost = "paygate-email.internal";
 const databaseHost = "paygate-d1.internal";
 const publicOrigin = env => env.PAYGATE_PUBLIC_URL ?? env.PAYGATE_PREVIEW_ORIGIN;
-const publicFiles = new Set(["/favicon.svg", "/robots.txt", "/sitemap.xml"]);
+const publicFiles = new Set(["/favicon.svg", "/robots.txt", "/sitemap.xml", "/llms.txt"]);
 const hasProductionStorage = env => Boolean(env.DB && env.PAYGATE_SECRET_KEY);
 
 // Only the container's outbound HTTP intercept can reach this entrypoint.
@@ -140,6 +141,9 @@ class PaygateContainer extends DurableObject {
           PAYGATE_D1_BRIDGE: `http://${databaseHost}/batch`,
           PAYGATE_CONTACT_BRIDGE: `http://${emailHost}/contact`,
         });
+        for (const name of ["PAYGATE_MAX_ATOMIC", "PAYGATE_DAILY_CALLS", "PAYGATE_DAILY_ATOMIC", "PAYGATE_SUSPENDED", "PAYGATE_WEBHOOKS", "PAYGATE_MAINNET_ENABLED"]) {
+          if (this.env[name]) env[name] = this.env[name];
+        }
         if (PAYGATE_FACILITATOR_URL) env.PAYGATE_FACILITATOR_URL = PAYGATE_FACILITATOR_URL;
         if (PAYGATE_RPC_URL) env.PAYGATE_RPC_URL = PAYGATE_RPC_URL;
       } else {
@@ -199,7 +203,7 @@ class PaygateContainer extends DurableObject {
       const response = await tcp.fetch(forwarded);
       const result = new Response(response.body, response);
       result.headers.set("Cache-Control", "no-store");
-      if (staging) result.headers.set("X-Robots-Tag", "noindex, nofollow");
+      result.headers.set("X-Robots-Tag", "noindex, nofollow");
       return result;
     } catch (error) {
       this.ready = false;
@@ -238,6 +242,9 @@ async function servePublicAssets(request, url, assets) {
 }
 
 export default {
+  async scheduled(_event, env) {
+    if (env.DB && env.PAYGATE_PUBLIC_URL && env.PAYGATE_MAINTENANCE !== '1') await monitor(env);
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     if (env.PAYGATE_PUBLIC_URL && url.origin === "https://www.paygate402.com" && ["GET", "HEAD"].includes(request.method)) {
@@ -245,6 +252,14 @@ export default {
     }
     if (url.origin !== publicOrigin(env)) {
       return new Response("Not found", { status: 404 });
+    }
+    // Keep the site and health probe available during a coordinated schema update.
+    if (env.PAYGATE_MAINTENANCE === "1" && /^\/(?:api|x402|mcp|services|directory)(?:\/|$)/i.test(url.pathname)) {
+      return new Response("PayGate402 is updating. Retry shortly.", { status: 503,
+        headers: { "Cache-Control": "no-store", "Retry-After": "30", "X-Robots-Tag": "noindex" } });
+    }
+    if (/^\/docs\/(introduction|getting-started|api-testing|tutorials|concepts)(\/|$)/.test(url.pathname)) {
+      return Response.redirect(url.origin + "/docs", 308);
     }
     if (/^\/release-notes(?:\/|$)/i.test(url.pathname)) {
       return new Response(request.method === "HEAD" ? null : "This page has been removed.", {
@@ -258,7 +273,8 @@ export default {
         Response.json({ error: "Choose Sofia or Lisbon and one or two days." }, { status: 400, headers });
     }
     if (env.WEB && ["GET", "HEAD"].includes(request.method)) {
-      const asset = await servePublicAssets(request, url, env.WEB);
+      const catalog = env.DB && await catalogResponse(request, env);
+      const asset = catalog || await servePublicAssets(request, url, env.WEB);
       if (asset) {
         const entry = request.method === "GET" && asset.ok
           ? landingEntry(url, request.headers.get("Cookie"), request.headers.get("Referer")) : undefined;
@@ -268,6 +284,10 @@ export default {
         }
         return asset;
       }
+    }
+    if ((env.PAYGATE_SUSPENDED === "1" || env.PAYGATE_MAINNET_ENABLED === "1") && request.method === "POST" && /^\/(?:x402\/tools|mcp)\//i.test(url.pathname)) {
+      return Response.json({ error: "Payments suspended. Use the original purchase link for recovery." },
+        { status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "60" } });
     }
     if (env.PAYGATE_PUBLIC_URL && !hasProductionStorage(env)) {
       return Response.json({ ok: false, error: "PayGate402 is temporarily unavailable." }, {

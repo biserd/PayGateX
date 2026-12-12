@@ -7,7 +7,7 @@ import { takeRequestSlot } from "./identity";
 export async function registerPublicDemo(app: Express, db: D1Sql, origin: string, payTo = publicDemo.payTo) {
   const config: OperationInput = {
     name: publicDemo.name,
-    description: publicDemo.description,
+    category: "Weather", description: publicDemo.description,
     method: "GET",
     url: origin + publicDemo.upstreamPath,
     inputSchema: publicDemoSchema,

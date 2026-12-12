@@ -1,5 +1,7 @@
+import { catalogList, type Listing } from "../../shared/directory";
 import type { PaymentRequirements, ResourceInfo, SettleResponse } from "@x402/core/types";
 import type { Activity, OperationInput, OperationStatus, PurchaseState } from "@shared/paygate";
+import type { Policy } from "./policy";
 import type { Input } from "./upstream";
 
 export interface Sql {
@@ -26,6 +28,13 @@ export class PaygateStore {
   }
   private async one<T>(sql: string, ...params: any[]) {
     return (await this.db.query<T>(sql, params)).rows[0] as T | undefined;
+  }
+  directory() {
+    return this.db.query<Listing>(this.dialect === "sqlite" ? catalogList :
+      `SELECT id, revision, config->>'name' AS name, config->>'description' AS description,
+        config->>'price' AS price, config->>'category' AS category, updated_at AS updated,
+        NULL AS checked, NULL AS outcome, NULL AS latency FROM paygate_operations
+        WHERE status='published' AND tested_revision=revision ORDER BY updated_at DESC LIMIT 100`);
   }
   async list(org: string) {
     return (await this.db.query<Operation>(
@@ -73,16 +82,23 @@ export class PaygateStore {
   authorizationExists(key: string) {
     return this.one<{ id: string }>("SELECT id FROM paygate_purchases WHERE authorization_key = $1", key);
   }
-  async claim(p: Purchase, op: Operation, key: string, auth: Authorization) {
+  async claim(p: Purchase, op: Operation, key: string, auth: Authorization, policy: Policy) {
     try {
       const update = this.dialect === "sqlite" ? "UPDATE OR IGNORE" : "UPDATE";
+      // D1 serializes writes. Reserve exposure in the same statement as nonce ownership.
+      const budget = this.dialect === "sqlite" ? `AND (
+        SELECT count(*) < $5 AND coalesce(sum(CAST(q.requirement->>'amount' AS INTEGER)),0)
+          <= CAST($6 AS INTEGER) - CAST(paygate_purchases.requirement->>'amount' AS INTEGER)
+        FROM paygate_purchases q WHERE q.authorization_key IS NOT NULL
+          AND q.created_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours','-5 minutes')
+      )` : "";
       return await this.one<Purchase>(`${update} paygate_purchases SET state = 'settling', authorization_key = $2,
         evm_authorization = $3, updated_at = ${this.now}, version = version + 1
         WHERE id = $1 AND state = 'quoted' AND expires_at > ${this.now}
           AND EXISTS (SELECT 1 FROM paygate_operations o WHERE o.id = paygate_purchases.operation_id
             AND o.status = 'published' AND o.revision = $4 AND o.revision = paygate_purchases.operation_revision)
-        RETURNING *`,
-        p.id, key, auth, op.revision);
+        ${budget} RETURNING *`,
+        p.id, key, auth, op.revision, ...(budget ? [policy.maxDaily, policy.dailyAtomic.toString()] : []));
     } catch (err) {
       if ((err as { code?: string }).code === "23505") return undefined;
       throw err;
@@ -102,10 +118,14 @@ export class PaygateStore {
   } = {}) {
     const cast = this.dialect === "sqlite" ? "" : "::jsonb";
     return this.one<Purchase>(`UPDATE paygate_purchases SET state = $3, updated_at = ${this.now}, version = version + 1,
+      auth_cipher = CASE WHEN $3 IN ('succeeded','failed') THEN NULL ELSE auth_cipher END,
       settlement = COALESCE($4${cast}, settlement), result = COALESCE($5${cast}, result),
       upstream_status = COALESCE($6, upstream_status)
       WHERE id = $1 AND state = $2 AND version = $7 RETURNING *`,
-      p.id, p.state, next, details.settlement ?? null,
+      p.id, p.state, next, details.settlement ? {
+        success: details.settlement.success, transaction: details.settlement.transaction,
+        network: details.settlement.network, payer: details.settlement.payer,
+      } : null,
       details.result === undefined ? null : JSON.stringify(details.result), details.status ?? null, p.version);
   }
   async activity(op: Operation): Promise<Activity> {
@@ -119,6 +139,9 @@ export class PaygateStore {
     const int = sqlite ? "" : "::int";
     const totals = await this.one<Omit<Activity, "recent"> & { wholeUsdc?: string }>(`SELECT
       count(*)${int} AS calls,
+      (count(*) FILTER (WHERE settlement IS NOT NULL))${int} AS settled,
+      (count(*) FILTER (WHERE state = 'succeeded'))${int} AS delivered,
+      (count(*) FILTER (WHERE state IN ('payment_unknown','upstream_unknown','retryable','settling','paid','fulfilling')))${int} AS unresolved,
       (count(*) FILTER (WHERE state IN ('failed','upstream_unknown','payment_unknown')))${int} AS failures,
       ${exactSum}
       FROM paygate_purchases WHERE operation_id = $1 AND state <> 'quoted'`, op.id);
@@ -127,8 +150,8 @@ export class PaygateStore {
       upstream_status AS "upstreamStatus"
       FROM paygate_purchases WHERE operation_id = $1 AND state <> 'quoted'
       ORDER BY created_at DESC LIMIT 30`, [op.id])).rows;
-    const { calls, failures, revenueAtomic, wholeUsdc } = totals!;
-    return { calls, failures, recent, revenueAtomic: wholeUsdc === undefined ? revenueAtomic
+    const { calls, settled, delivered, unresolved, failures, revenueAtomic, wholeUsdc } = totals!;
+    return { calls, settled, delivered, unresolved, failures, recent, revenueAtomic: wholeUsdc === undefined ? revenueAtomic
       : (BigInt(wholeUsdc) * 1_000_000n + BigInt(revenueAtomic)).toString() };
   }
 }

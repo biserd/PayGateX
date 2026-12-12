@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { PublicHeader } from "@/components/public-header";
 import { PreviewPaidCall } from "@/components/preview-paid-call";
-import { ArrowDown, ArrowRight, Braces, FlaskConical, ReceiptText, SlidersHorizontal } from "lucide-react";
+import { ArrowRight, Braces, FlaskConical, ReceiptText, SlidersHorizontal } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useSEO } from "@/hooks/use-seo";
 
@@ -33,13 +33,13 @@ export default function Landing() {
       <main>
         <section className="mx-auto grid max-w-7xl items-center gap-10 px-5 py-14 sm:px-10 sm:py-20 lg:grid-cols-[1.05fr_1fr] lg:gap-16 lg:py-28">
           <div>
-            <h1 className="max-w-[15ch] text-4xl font-semibold leading-[1.03] tracking-[-0.06em] sm:text-6xl xl:text-[70px]">Add x402 payments to the API you already run</h1>
-            <p className="mt-6 max-w-lg text-lg leading-relaxed text-slate-600 sm:text-xl">Connect your API, set a price, and share a link with your customers. PayGate402 checks payment before sending each request to your API.</p>
+            <h1 className="max-w-[15ch] text-4xl font-semibold leading-[1.03] tracking-[-0.06em] sm:text-6xl xl:text-[70px]">Make your API payable by AI agents.</h1>
+            <p className="mt-6 max-w-lg text-lg leading-relaxed text-slate-600 sm:text-xl">Connect your API, set a price, and publish HTTP and MCP connections. PayGate402 verifies each x402 payment before it calls your API.</p>
             <div className="mt-8 flex flex-wrap items-center gap-x-7 gap-y-4">
               <a href={connectHref} className="inline-flex items-center gap-2.5 rounded-lg bg-blue-700 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-800">
                 {user ? "Open Dashboard" : "Connect your API"} <ArrowRight size={17} aria-hidden="true" />
               </a>
-              <a href="#try-demo" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-blue-700">Try the demo <ArrowDown size={15} aria-hidden="true" /></a>
+              <a href="/docs/seller/testnet-demo" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-blue-700">Try the testnet demo <ArrowRight size={15} aria-hidden="true" /></a>
             </div>
             <p className="mt-5 flex items-center gap-2 text-sm text-slate-600"><FlaskConical size={16} className="shrink-0 text-blue-700" aria-hidden="true" /> Payments currently use test USDC on Base Sepolia.</p>
           </div>
@@ -90,6 +90,7 @@ export default function Landing() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-5 px-5 py-8 text-sm sm:px-10">
           <a href="/" className="font-semibold">PayGate402</a>
           <nav aria-label="Footer" className="flex flex-wrap gap-5 text-slate-600">
+            <a href="/directory" className="hover:text-blue-700">Directory</a>
             <a href="/faq" className="hover:text-blue-700">FAQ</a>
             <a href="/contact" className="hover:text-blue-700">Contact</a>
             <a href="/privacy" className="hover:text-blue-700">Privacy</a>

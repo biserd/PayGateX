@@ -1,3 +1,5 @@
+import { detail } from "../../shared/service-page";
+import { listing } from "../../shared/directory";
 import { randomUUID } from "node:crypto";
 import type { Express, Request, Response, NextFunction } from "express";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -7,8 +9,11 @@ import { decodePaymentSignatureHeader, encodePaymentRequiredHeader, encodePaymen
 import { z } from "zod";
 import { money, operationInput, upstreamAuth, type SellerOperation } from "@shared/paygate";
 import { apiKeyService } from "../services/api-key-service";
+import { parseSpec } from "../../shared/operation-preview";
 import { importOperation } from "./openapi";
 import { randomIdPattern, requirements, type Payments } from "./payment";
+import type { Policy } from "./policy";
+import { prepareDiscovery } from "./discovery";
 import { Purchases } from "./purchases";
 import { PaygateStore, type Operation, type Purchase } from "./store";
 import { credentials, Problem, validateInput, type Upstream } from "./upstream";
@@ -16,7 +21,7 @@ import { credentials, Problem, validateInput, type Upstream } from "./upstream";
 type Async = (req: Request, res: Response) => Promise<unknown>;
 function route(fn: Async) {
   return (req: Request, res: Response, next: NextFunction) => {
-    res.set({ "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" });
+    res.set({ "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow" });
     fn(req, res).catch(err => {
       if (res.headersSent) return next(err);
       if (err instanceof Problem) res.status(err.status).json({ error: err.message });
@@ -30,7 +35,7 @@ function route(fn: Async) {
     });
   };
 }
-const configBody = z.object({ config: operationInput, auth: upstreamAuth.optional(), revision: z.number().int().positive().optional() }).strict();
+const configBody = z.object({ config: operationInput, auth: upstreamAuth.optional(), confirmPayTo: z.string().optional(), revision: z.number().int().positive().optional() }).strict();
 const revBody = z.object({ revision: z.number().int().positive() }).strict();
 const priceBody = revBody.extend({ price: money });
 const lookupId = (id: string) => {
@@ -39,17 +44,40 @@ const lookupId = (id: string) => {
 };
 
 export function registerPaygate(app: Express, options: {
-  store: PaygateStore; identity: { getApiKeyByHash(hash: string): Promise<{ orgId: string; isActive: boolean; revokedAt: Date | null } | undefined> }; origin: string;
+  hooks?: ReturnType<typeof import("../cloudflare/hooks").hookService>;
+  policy?: Policy; store: PaygateStore; identity: { getApiKeyByHash(hash: string): Promise<{ orgId: string; isActive: boolean; revokedAt: Date | null } | undefined> }; origin: string;
   upstream: Upstream; payments: Payments; key: Buffer;
   getSeller?: (req: Request) => Promise<{ orgId: string; role: string } | undefined>;
 }) {
   const { store, identity, origin, upstream, payments } = options;
   const secrets = credentials(options.key);
-  const purchases = new Purchases(store, payments, upstream, secrets, origin);
+  const purchases = new Purchases(store, payments, upstream, secrets, origin, options.policy);
   const seller = "/api/seller/v1/operations";
   const httpPath = "/x402/tools/:id";
   const purchasePath = "/x402/purchases/:id/:access";
   const mcpPath = "/mcp/:id";
+
+  app.get(["/api/public/directory", "/api/public/directory/categories"], async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    try {
+      const { rows } = await store.directory();
+      const items = rows.map(row => listing(row, origin));
+      res.json(req.path.endsWith("/categories") ? [...new Set(items.map(item => item.category))] : items);
+    } catch {
+      res.set("Retry-After", "5").status(503).json({ error: "Directory temporarily unavailable" });
+    }
+  });
+
+  // The D1 Worker supplies current check status. The local API uses the same
+  // public renderer with no indexing or inferred health.
+  app.get("/services/:id", route(async (req,res) => {
+    res.set("X-Robots-Tag", "noindex");
+    const op = await published(req.params.id);
+    if (op.tested_revision !== op.revision) throw new Problem(404, "Operation not found");
+    const {name,description,category,price,inputSchema} = op.config;
+    res.type("html").send(detail({id:op.id,revision:op.revision,name,description,price,category:category ?? null,
+      schema:JSON.stringify(inputSchema),checked:null,outcome:null,latency:null,updated:""},origin));
+  }));
 
   async function org(req: Request) {
     const token = req.get("authorization");
@@ -100,9 +128,9 @@ export function registerPaygate(app: Express, options: {
   app.post(seller + "/import", route(async (req, res) => {
     await org(req);
     const { document, path, method } = z.object({
-      document: z.record(z.unknown()), path: z.string().max(512), method: z.string().max(10),
+      document: z.union([z.record(z.string(), z.unknown()), z.string().max(120000)]), path: z.string().max(512), method: z.string().max(10),
     }).strict().parse(req.body);
-    res.json(importOperation(document, path, method));
+    res.json(importOperation(typeof document === "string" ? parseSpec(document) : document, path, method));
   }));
   app.post(seller, route(async (req, res) => {
     const orgId = await org(req);
@@ -114,8 +142,11 @@ export function registerPaygate(app: Express, options: {
   app.get(seller + "/:id", route(async (req, res) => res.json(sellerView(await owned(req)))));
   app.put(seller + "/:id", route(async (req, res) => {
     const op = await owned(req);
-    const { config, auth, revision } = configBody.parse(req.body);
+    const { config, auth, revision, confirmPayTo } = configBody.parse(req.body);
     assertRevision(op, revision);
+    if (op.config.payTo.toLowerCase() !== config.payTo.toLowerCase() && confirmPayTo !== config.payTo) {
+      throw new Problem(409, "Confirm the new payout address with confirmPayTo");
+    }
     await upstream.validate(config);
     if (op.auth_cipher && auth === undefined && new URL(config.url).origin !== new URL(op.config.url).origin) {
       throw new Problem(400, "Replace or remove credentials when changing upstream origin");
@@ -124,7 +155,7 @@ export function registerPaygate(app: Express, options: {
   }));
   app.post(seller + "/:id/test", route(async (req, res) => {
     const op = await owned(req);
-    const body = revBody.extend({ input: z.record(z.unknown()) }).strict().parse(req.body);
+    const body = revBody.extend({ input: z.record(z.string(), z.unknown()) }).strict().parse(req.body);
     assertRevision(op, body.revision);
     const args = validateInput(op.config, body.input);
     let result;
@@ -153,19 +184,33 @@ export function registerPaygate(app: Express, options: {
   }));
   app.get(seller + "/:id/activity", route(async (req, res) => res.json(await store.activity(await owned(req)))));
 
+  if (options.hooks) {
+    const hooks = options.hooks;
+    app.put(seller + "/:id/webhook", route(async (req, res) => {
+      const op = await owned(req);
+      res.json(await hooks.configure(op.id, req.body));
+    }));
+    app.get(seller + "/:id/webhook", route(async (req, res) => res.json(await hooks.history((await owned(req)).id))));
+  }
+  app.get(seller + "/:id/discovery", route(async (req, res) => {
+    const op = await owned(req);
+    res.json({ ...prepareDiscovery(op.config), public: op.status === "published", price: requirements(op.config),
+      ...(op.status === "published" ? { connection: links(op) } : {}) });
+  }));
+
   app.get(httpPath, route(async (req, res) => {
     const op = await published(req.params.id);
     const { name, description, inputSchema, price } = op.config;
-    res.json({ name, description, inputSchema, price, currency: "USDC", payment: requirements(op.config), ...links(op) });
+    res.json({ name, description, inputSchema, price, environment: options.policy?.environment ?? "testnet", x402Version: 2, currency: "USDC", payment: requirements(op.config), ...links(op) });
   }));
-  function httpResult(res: Response, p: Purchase, status?: number) {
+  function httpResult(res: Response, p: Purchase, status?: number, recoveryUrl?: string) {
     res.set("PayGate-Purchase-Id", p.id);
     if (p.settlement) res.set("PAYMENT-RESPONSE", encodePaymentResponseHeader(p.settlement));
     const pending = ["paid", "settling", "fulfilling", "payment_unknown", "upstream_unknown", "retryable"].includes(p.state);
     if (pending) res.set("Retry-After", "2");
     // The gateway completed the purchase. Fulfillment failed at its upstream
     // dependency. Keep the receipt body visible through proxies that replace 502s.
-    res.status(status ?? (p.state === "failed" ? 424 : pending ? 202 : 200)).json(purchases.view(p));
+    res.status(status ?? (p.state === "failed" ? 424 : pending ? 202 : 200)).json(purchases.view(p, recoveryUrl));
   }
   app.post(httpPath, route(async (req, res) => {
     if (!req.is("application/json")) throw new Problem(415, "Use application/json");
@@ -181,19 +226,22 @@ export function registerPaygate(app: Express, options: {
       res.set("PAYMENT-REQUIRED", encodePaymentRequiredHeader(outcome.required));
       return httpResult(res, outcome.purchase, 402);
     }
-    httpResult(res, outcome.purchase);
+    httpResult(res, outcome.purchase, undefined, payload?.resource?.url);
   }));
   async function findPurchase(req: Request) {
     return purchases.lookup(req.params.id, req.params.access);
   }
   app.get(purchasePath, route(async (req, res) => {
-    httpResult(res, await store.stale(await findPurchase(req)), 200);
+    const p = await findPurchase(req);
+    httpResult(res, await store.stale(p), 200, p.resource.url);
   }));
   app.post(purchasePath + "/resume", route(async (req, res) => {
-    httpResult(res, (await purchases.recover(await findPurchase(req))).purchase);
+    const p = await findPurchase(req);
+    httpResult(res, (await purchases.recover(p)).purchase, undefined, p.resource.url);
   }));
   app.post(purchasePath + "/reconcile", route(async (req, res) => {
-    httpResult(res, (await purchases.reconcile(await findPurchase(req))).purchase);
+    const p = await findPurchase(req);
+    httpResult(res, (await purchases.reconcile(p)).purchase, undefined, p.resource.url);
   }));
   app.use("/x402/purchases", (_req, res) => res.status(404).json({ error: "Purchase not found" }));
 
@@ -226,7 +274,7 @@ export function registerPaygate(app: Express, options: {
         if ("required" in outcome && outcome.required) {
           return { isError: true, structuredContent: { ...outcome.required }, content: [{ type: "text", text: JSON.stringify(outcome.required) }] };
         }
-        const result = purchases.view(outcome.purchase);
+        const result = purchases.view(outcome.purchase, (payment as { resource?: { url?: string } })?.resource?.url);
         return {
           isError: outcome.purchase.state !== "succeeded",
           structuredContent: result, content: [{ type: "text", text: JSON.stringify(result) }],

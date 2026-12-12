@@ -1,5 +1,7 @@
+import { publicDemo } from "../shared/public-demo.ts";
 import { appPages, indexablePages, isServicePath, siteOrigin } from "../shared/public-pages.ts";
 
+const demoPath = "/services/" + publicDemo.id;
 const issues = [];
 const firstParty = new Set([siteOrigin, siteOrigin.replace("://", "://www.")]);
 const pages = new Map();
@@ -93,6 +95,10 @@ async function checkSitemap() {
     check(new Set(actual).size === actual.length, url, "contains duplicate URLs");
     const expected = new Set([...indexablePages].map(path => siteOrigin + path));
     for (const entry of expected) check(actual.includes(entry), url, "missing " + entry);
+    if (actual.includes(siteOrigin + demoPath)) {
+      expected.add(siteOrigin + demoPath);
+      await checkIndexable(demoPath);
+    }
     for (const entry of actual) check(expected.has(entry), url, "unexpected URL " + entry);
   });
 }
@@ -127,7 +133,7 @@ async function checkIndexable(path) {
     const title = decode(head.match(/<title\b[^>]*>([^<]+)<\/title\s*>/i)?.[1]?.trim() ?? "");
     const description = metas.find(meta => meta.name?.toLowerCase() === "description")?.content?.trim();
     check(title && description, url, "missing title or meta description");
-    check(/<div\b[^>]*\bdata-prerendered\b/i.test(html), url, "missing prerendered content");
+    check(/<div\b[^>]*\bdata-prerendered\b/i.test(html) || (path === "/directory" && html.includes("data-catalog")) || (path === demoPath && html.includes("Sample result")), url, "missing prerendered content");
     const headings = [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1\s*>/gi)];
     check(headings.length === 1 && headings[0][1].replace(/<[^>]*>/g, "").trim(), url, "expected one rendered H1");
     pages.set(url, { title, description });

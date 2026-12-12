@@ -1,0 +1,8 @@
+# Free tools and monitoring
+
+* /tools/x402-validator sends one authorized GET through the gateway. It inspects v2 metadata or the first exact EVM challenge and never signs. No redirects, queries, custom ports, arbitrary headers or POST to a user-selected target. Bounds include IP checks, pinned DNS, a 3-second resolver deadline, 10-second request and 512 KB response. Five inspections per client window and 60 per daily window. Metadata presence alone cannot prove delivery. Do not paste private links.
+* /tools/x402-payment-simulator demonstrates request, challenge, approval, verification, settlement, delivery, receipt and recovery on synthetic data.
+* /tools/openapi-to-x402 parses JSON or restricted YAML locally. Choose a single operation from at most 40. Local reference expansion is bounded. Unsupported constructs are reported. Review generated values, public descriptions, schema defaults and authentication manually. The exported draft references environment variables and cannot self-publish.
+* /tools/x402-pricing-calculator uses integer millionths, percentages, failure assumptions, fixed costs and separate seller/platform results.
+
+Scheduled Worker checks at 00:11 and 12:11 UTC fetch up to three oldest unchecked HTTP metadata routes using the internal binding. A check measures declared schema, price, atomic conversion, recipient, version, chain and token. It does not invoke an upstream or test the external TLS chain. A fresh metadata check is not a delivery badge. Service detail shows the observed timestamp. A larger catalog requires a reviewed frequency and cost budget. Full external TLS and payment-path probes remain separate release gates.

@@ -6,11 +6,9 @@ import ipaddr from "ipaddr.js";
 import Ajv from "ajv";
 import type { OperationInput, UpstreamAuth } from "@shared/paygate";
 
-export class Problem extends Error {
-  constructor(public status: number, message: string) { super(message); }
-}
+import { Problem, object } from "../../shared/operation-preview";
+export { Problem, object };
 export type Input = Record<string, unknown>;
-export const object = (v: unknown): v is Input => !!v && typeof v === "object" && !Array.isArray(v);
 const field = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
 const placeholder = /\{([A-Za-z_][A-Za-z0-9_-]*)\}/g;
 const schemaTypes = new Set(["string", "number", "integer", "boolean", "object", "array", "null"]);
@@ -88,8 +86,13 @@ async function resolve(url: URL, allowed: ReadonlySet<string>) {
     throw new Problem(400, "Upstream hostname is not public");
   }
   let addresses: { address: string; family: number }[];
-  try { addresses = await lookup(host, { all: true, verbatim: true }); }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    addresses = await Promise.race([lookup(host, { all: true, verbatim: true }),
+      new Promise<never>((_, reject) => { timer = setTimeout(reject, 3000); })]);
+  }
   catch { throw new Problem(400, "Could not resolve the upstream hostname"); }
+  finally { clearTimeout(timer); }
   if (!addresses.length || addresses.some(a => !publicIp(a.address))) throw new Problem(400, "Upstream address is not public");
   return addresses[0];
 }
@@ -122,9 +125,14 @@ export function upstreamPolicy(allowed: ReadonlySet<string> = new Set(), timeout
     await resolve(url, allowed);
   }
 
-  async function send(url: URL, method: string, auth: UpstreamAuth, purchaseId: string, body?: string) {
+  async function send(url: URL, method: string, auth: UpstreamAuth, purchaseId: string, body?: string, inspect = false, hook?: { time: string; mac: string }) {
     const pinned = await resolve(url, allowed);
     const headers: Record<string, string> = { accept: "application/json", "idempotency-key": purchaseId };
+    if (hook) {
+      headers["webhook-timestamp"] = hook.time;
+      headers["webhook-signature"] = hook.mac;
+    }
+    if (inspect) delete headers["idempotency-key"];
     if (body !== undefined) {
       headers["content-type"] = "application/json";
       headers["content-length"] = String(Buffer.byteLength(body));
@@ -142,6 +150,15 @@ export function upstreamPolicy(allowed: ReadonlySet<string> = new Set(), timeout
         },
       }, res => {
         const status = res.statusCode ?? 502;
+        if (hook) {
+          res.destroy();
+          return ok({ status, data: null });
+        }
+        if (inspect && status === 402) {
+          res.destroy();
+          ok({ status, data: res.headers["payment-required"] });
+          return;
+        }
         if (status < 200 || status >= 300) {
           res.destroy();
           ok({ status, data: null });
@@ -196,6 +213,19 @@ export function upstreamPolicy(allowed: ReadonlySet<string> = new Set(), timeout
   }
   return {
     validate, call,
+    validateHook: async (target: string) => {
+      if (/[{}]/.test(target)) throw new Problem(400, "Use a fixed webhook destination");
+      await resolve(endpoint(target, new Set()), new Set());
+    },
+    deliver: async (target: string, body: string, time: string, mac: string) => {
+      const url = endpoint(target, new Set());
+      return (await send(url, "POST", { type: "none" }, JSON.parse(body).id, body, false, { time, mac })).status;
+    },
+    inspect: async (target: string) => {
+      const url = endpoint(target, new Set());
+      if (/[{}]/.test(target)) throw new Problem(400, "Use a concrete URL");
+      return send(url, "GET", { type: "none" }, "", undefined, true);
+    },
     status: (config: OperationInput, auth: UpstreamAuth, id: string) => {
       if (!config.statusUrl) throw new Problem(409, "No upstream status endpoint is configured");
       const url = endpoint(config.statusUrl, allowed);

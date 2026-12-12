@@ -8,7 +8,7 @@ export const money = z.string().regex(/^\d{1,9}(\.\d{1,6})?$/, "Use a USDC amoun
 export const wallet = z.string().regex(/^0x[0-9a-fA-F]{40}$/).refine(s => !/^0x0{40}$/.test(s), "Use a nonzero EVM address");
 export const method = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 const schemaNode = z.object({
-  type: z.literal("object"), properties: z.record(z.unknown()).default({}),
+  type: z.literal("object"), properties: z.record(z.string(), z.unknown()).default({}),
   required: z.array(key).optional(), additionalProperties: z.literal(false).default(false),
 }).strict().superRefine((v, ctx) => {
   if (Object.keys(v.properties).length > 50 || Object.keys(v.properties).some(k => !safeKey(k))
@@ -18,6 +18,7 @@ const schemaNode = z.object({
 });
 export const operationInput = z.object({
   name: key,
+  category: z.enum(["Developer tools", "Data", "Weather", "AI", "Other"]).optional(),
   description: z.string().trim().min(1).max(1500),
   url: z.string().max(2048),
   method,
@@ -48,6 +49,6 @@ export type SellerOperation = OperationInput & {
 export type PurchaseState = "quoted" | "settling" | "payment_unknown" |
   "paid" | "fulfilling" | "succeeded" | "failed" | "upstream_unknown" | "retryable";
 export type Activity = {
-  calls: number; failures: number; revenueAtomic: string;
+  calls: number; settled: number; delivered: number; unresolved: number; failures: number; revenueAtomic: string;
   recent: { id: string; state: PurchaseState; createdAt: string; amount: string | null; upstreamStatus: number | null }[];
 };

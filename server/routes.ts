@@ -639,7 +639,7 @@ export async function registerRoutes(app: Express, fixtures?: PaygateTestFixture
       res.status(201).json(endpoint);
     } catch (error) {
       if (error instanceof z.ZodError) {
-        res.status(400).json({ error: "Invalid endpoint data", details: error.errors });
+        res.status(400).json({ error: "Invalid endpoint data", details: error.issues });
       } else {
         res.status(500).json({ error: "Failed to create endpoint" });
       }
@@ -850,7 +850,7 @@ export async function registerRoutes(app: Express, fixtures?: PaygateTestFixture
       res.status(201).json(rule);
     } catch (error) {
       if (error instanceof z.ZodError) {
-        res.status(400).json({ error: "Invalid rule data", details: error.errors });
+        res.status(400).json({ error: "Invalid rule data", details: error.issues });
       } else {
         res.status(500).json({ error: "Failed to create compliance rule" });
       }
@@ -1292,7 +1292,7 @@ export async function registerRoutes(app: Express, fixtures?: PaygateTestFixture
     } catch (error) {
       console.error("Create webhook error:", error);
       if (error instanceof z.ZodError) {
-        res.status(400).json({ error: "Validation failed", details: error.errors });
+        res.status(400).json({ error: "Validation failed", details: error.issues });
       } else {
         res.status(500).json({ error: error instanceof Error ? error.message : "Unknown error" });
       }
@@ -1395,7 +1395,7 @@ export async function registerRoutes(app: Express, fixtures?: PaygateTestFixture
     } catch (error) {
       console.error("Create API key error:", error);
       if (error instanceof z.ZodError) {
-        res.status(400).json({ error: "Validation failed", details: error.errors });
+        res.status(400).json({ error: "Validation failed", details: error.issues });
       } else {
         res.status(500).json({ error: error instanceof Error ? error.message : "Unknown error" });
       }
@@ -1536,7 +1536,7 @@ export async function registerRoutes(app: Express, fixtures?: PaygateTestFixture
       if (error instanceof z.ZodError) {
         res.status(400).json({ 
           error: "Validation failed", 
-          details: error.errors.map(e => e.message)
+          details: error.issues.map(e => e.message)
         });
       } else {
         res.status(500).json({ 

@@ -1,9 +1,11 @@
 # Deploy PayGate402 on Cloudflare
 
+This configuration is for the Base Sepolia service only. Require release authorization before a deployment. Use local storage and a dry run for rehearsal.
+
 Production runs at `https://paygate402.com`. The Worker serves the site, forwards API requests to a Cloudflare Container, and gives the container private access to Cloudflare D1 and Email Sending. D1 stores seller accounts and sessions, API keys, encrypted upstream credentials, operation revisions, purchase results, and receipts. The API container can restart without losing these records.
 
 1. Confirm Cloudflare marks the zone **Active**. In **Email Service → Email Sending**, onboard `auth.paygate402.com` for `signin@auth.paygate402.com`. Set `PAYGATE_SUPPORT_EMAIL` to the address that should receive contact form submissions.
-2. Ensure `d1_databases[0]` in `deploy/cloudflare/wrangler.production.jsonc` points to the intended PayGate402 database. Apply the migrations to that database before deploying.
+2. Ensure `d1_databases[0]` in `deploy/cloudflare/wrangler.production.jsonc` points to the intended PayGate402 database. For a fresh database apply migrations before deploying. For an existing database, record the restore bookmark and image digest, check for duplicate network and transaction pairs, then suspend new purchases and drain all writers. Set PAYGATE_MAINTENANCE=1 at the edge while installing the API reader that reconstructs private URLs before applying 0003. Clear maintenance after successfully validating the database and container. Keep the directory and seller API in maintenance during this transition. Apply 0003 and 0004 before exposing the new Worker or starting its scheduled checks. Verify old links, subscription flags, limits and recovery. An older image is incompatible with scrubbed purchases. Preserve a known good compatible image for rollback. Do not use an all-at-once deployment on an existing database without rehearsing this order.
 
 ```sh
 npx wrangler d1 migrations apply paygate402-production --remote --config deploy/cloudflare/wrangler.production.jsonc
@@ -12,7 +14,8 @@ npx wrangler d1 migrations apply paygate402-production --remote --config deploy/
 3. Set `PAYGATE_SECRET_KEY` as a Worker secret. Generate a 32-byte random key encoded as 64 hex characters for a fresh database. Keep the existing key when redeploying against a database with credentials. The Worker passes it only to the API container.
 
 ```sh
-npx wrangler secret put PAYGATE_SECRET_KEY --config deploy/cloudflare/wrangler.production.jsonc
+
+# On a fresh install only, provision PAYGATE_SECRET_KEY with wrangler secret put first.
 npm ci
 npm run build
 npm run deploy:paygate:production -- --config deploy/cloudflare/wrangler.production.jsonc
@@ -29,7 +32,7 @@ Run `npm run test:paygate:d1` with Node.js 22 to exercise the production API and
 
 The production deploy command runs `npm run check:seo` after Wrangler succeeds. The check uses public HTTP requests and needs Node.js 22. It compares the live sitemap to the release route list and checks Googlebot access, indexability, canonical URLs, rendered headings, unique page metadata, internal links, the `www` redirect, and `noindex` on sign-in, Dashboard, and missing pages.
 
-After a Cloudflare dashboard or direct Wrangler release, run `npm run check:seo` from the deployed revision, or run **PayGate402 production SEO checks** in GitHub Actions on that ref. A check failure returns a nonzero exit code after the release and identifies the affected URLs. Resolve the finding and rerun the check. Use [Search Console URL Inspection](https://search.google.com/search-console?resource_id=sc-domain%3Apaygate402.com) for Google's crawl and index status.
+After a Cloudflare dashboard or direct Wrangler release, run `npm run check:seo` from the deployed revision, or run **PayGate402 production SEO checks** in GitHub Actions on that ref. The same workflow runs daily at 11:23 UTC. A check failure returns a nonzero exit code after the release and identifies the affected URLs. Resolve the finding and rerun the check. Use [Search Console URL Inspection](https://search.google.com/search-console?resource_id=sc-domain%3Apaygate402.com) for Google's crawl and index status.
 
 The checks call no paid APIs. Backlink research runs on demand. Log each DataForSEO task's cost under the PayGate402 project and keep the project below $5 per calendar month. Limit returned rows before each request and count the maximum quoted cost against the remaining budget.
 

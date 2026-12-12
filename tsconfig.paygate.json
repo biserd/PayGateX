@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "incremental": false, "target": "ES2022", "types": ["node", "vite/client", "passport"] },
-  "include": ["server/paygate/*.ts", "server/cloudflare/*.ts", "shared/paygate.ts", "client/src/pages/paid-tools.tsx"],
+  "include": ["sdk/*.ts", "server/paygate/*.ts", "server/cloudflare/*.ts", "shared/paygate.ts", "client/src/pages/paid-tools.tsx", "client/src/pages/directory.tsx", "client/src/pages/developer-tools.tsx", "client/src/pages/docs.tsx", "client/src/pages/landing.tsx", "client/src/pages/privacy.tsx"],
   "exclude": ["node_modules", "**/*.test.ts"]
 }

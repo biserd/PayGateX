@@ -36,6 +36,11 @@ try {
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, htmlDocument(pathname, markup, metadata, siteOrigin));
   }
+  const documentation = [...indexablePages].filter(path => path.startsWith("/docs") || path.startsWith("/tools/"));
+  await writeFile(resolve(output, "llms.txt"), [
+    "# PayGate402", "", "> Base Sepolia test USDC only. Review terms and obtain explicit buyer approval before signing.", "",
+    ...documentation.map(path => "- [" + path + "](" + siteOrigin + path + ")"), "",
+  ].join("\n"));
   const entries = [...indexablePages].map(pathname => `  <url><loc>${siteOrigin}${pathname}</loc></url>`);
   await writeFile(resolve(output, "sitemap.xml"), [
     '<?xml version="1.0" encoding="UTF-8"?>',

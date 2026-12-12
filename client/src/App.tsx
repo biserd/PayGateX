@@ -20,6 +20,7 @@ import Webhooks from "@/pages/webhooks";
 import ApiKeys from "@/pages/api-keys";
 import DocsPage from "@/pages/docs";
 import ContactPage from "@/pages/contact";
+import DeveloperTools from "@/pages/developer-tools";
 import Directory from "@/pages/directory";
 import PrivacyPolicy from "@/pages/privacy";
 import About from "@/pages/about";
@@ -35,6 +36,7 @@ function Router() {
       <Route path="/docs" component={DocsPage} />
       <Route path="/docs/:section" component={DocsPage} />
       <Route path="/docs/:section/:page" component={DocsPage} />
+      <Route path="/tools/:tool" component={DeveloperTools} />
       <Route path="/directory" component={Directory} />
       <Route path="/contact" component={ContactPage} />
       <Route path="/privacy" component={PrivacyPolicy} />

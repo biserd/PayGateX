@@ -101,7 +101,7 @@ function SellerApiGuide() {
       </GuideSection>
 
       <GuideSection id="configure-an-operation" title="Configure an operation">
-        <p>Enter an operation manually or send an OpenAPI 3.0 or 3.1 JSON <code>document</code>, <code>path</code>, and <code>method</code> to <code>POST /import</code>. The import returns an editable draft configuration. Add your price, payout address, and any upstream credentials before creating the draft. The importer supports inline path and query parameters and inline JSON object request bodies. It reads the document you provide and leaves reference resolution to you.</p>
+        <p>Enter an operation manually or send an OpenAPI 3.0 or 3.1 JSON or YAML <code>document</code>, <code>path</code>, and <code>method</code> to <code>POST /import</code>. The import returns an editable draft configuration. Add your price, payout address, and any upstream credentials before creating the draft. The importer supports inline path and query parameters and inline JSON object request bodies. Use local component references only. External references, recursive schemas and YAML aliases are rejected.</p>
         <p>Use a public HTTPS endpoint on port 443. Map each typed input to a path, query, or JSON body field. Use query mappings for query parameters and keep them out of the endpoint URL. Path inputs must be required, and GET operations cannot have body mappings. The per-call price is a positive USDC string with up to six decimal places. Use a nonzero EVM wallet address you control for payouts on Base Sepolia.</p>
         <p>The API accepts <code>auth</code> with <code>type</code> set to <code>none</code>, <code>bearer</code> with a <code>value</code>, or <code>header</code> with an <code>x-*</code> header name and <code>value</code>. For an API key header, inject an object such as <code>{'{ "type": "header", "header": "X-API-Key", "value": "..." }'}</code> from your CI secret store at runtime. PayGate402 encrypts credentials server-side and returns only <code>hasAuth</code>.</p>
       </GuideSection>
@@ -120,10 +120,11 @@ function SellerApiGuide() {
           ["POST /import", <><code>{'{document, path, method}'}</code> returns partial configuration for one OpenAPI operation.</>],
           ["POST /", <><code>{'{config, auth?}'}</code> creates a draft and returns its ID and revision.</>],
           ["GET /:id", <>Read configuration, status, current revision, and <code>hasAuth</code>.</>],
-          ["PUT /:id", <><code>{'{config, revision, auth?}'}</code> replaces the configuration and returns the operation to draft. Omit <code>auth</code> to keep credentials on the same upstream origin, or set <code>{'{type: "none"}'}</code> to remove them.</>],
+          ["PUT /:id", <><code>{'{config, revision, auth?}'}</code> replaces the configuration and returns the operation to draft. Include <code>confirmPayTo</code> with the exact new address for payout changes. Omit <code>auth</code> to keep credentials on the same upstream origin, or set <code>{'{type: "none"}'}</code> to remove them.</>],
           ["POST /:id/test", <><code>{'{revision, input}'}</code> runs an unpaid upstream call and returns <code>ok</code>, <code>upstreamStatus</code>, and the successful result when available.</>],
           ["POST /:id/publish", <><code>{'{revision}'}</code> publishes a tested revision and returns connection details.</>],
           ["PATCH /:id/price", <><code>{'{revision, price}'}</code> updates the per-call price while retaining an existing successful test.</>],
+          ["GET /:id/discovery", "Validate private Bazaar declarations for HTTP and MCP. This does not submit a listing."],
           ["POST /:id/pause", <><code>{'{revision}'}</code> removes the operation from discovery and stops new purchases. Customers can still retrieve results and receipts for settled purchases.</>],
           ["GET /:id/activity", <>Read call and failure counts, the latest 30 attempts, and settled revenue in <code>revenueAtomic</code>. One USDC equals 1,000,000 atomic units.</>],
         ]} />
@@ -190,7 +191,7 @@ function BuyerPaymentsGuide() {
       </GuideSection>
 
       <GuideSection id="recover-a-purchase" title="Recover a purchase">
-        <p>If you disconnect, read the private recovery URL with <code>GET</code> to retrieve the result and receipt. You can also repeat the original request with the same payment and arguments. A new unsigned call creates a new quote. Quotes expire after five minutes or when the seller changes the operation’s revision or pauses it.</p>
+        <p>Recovery access expires 30 days after the quote. If you disconnect, read the private recovery URL with <code>GET</code> to retrieve the result and receipt. You can also repeat the original request with the same payment and arguments. A new unsigned call creates a new quote. Quotes expire after five minutes or when the seller changes the operation’s revision or pauses it.</p>
         <ReferenceTable columns={["Purchase state", "Next step"]} rows={[
           ["settling, fulfilling", "Poll the recovery URL."],
           ["paid, retryable", <>Send <code>POST</code> to the recovery URL with <code>/resume</code> appended to continue without paying again.</>],
@@ -218,7 +219,7 @@ function DashboardGuide() {
     <div className="space-y-8 leading-relaxed text-slate-700">
       <p>Bring an HTTPS endpoint you control, realistic test inputs, and an EVM address for Base Sepolia test USDC. <a href="/auth" className={linkStyle}>Connect your API</a> using a one-time email link.</p>
       <GuideSection id="connect" title="Connect and price your API">
-        <p>In <strong>Paid tools</strong>, select <strong>New operation</strong>. Enter your endpoint manually or choose <strong>Import OpenAPI JSON</strong>. Select the method and path, then click <strong>Load operation</strong> to populate the inputs and mappings.</p>
+        <p>In <strong>Paid tools</strong>, select <strong>New operation</strong>. Enter your endpoint manually or choose <strong>Import OpenAPI</strong>. Paste JSON or YAML, review the compatibility report and click <strong>Use this operation</strong> to populate the inputs and mappings.</p>
         <p>Add a description, price per call, and payout wallet. Use <strong>Upstream authentication</strong> if your API requires a credential. Choose <strong>Save draft</strong> to open the sandbox. Read the <a href="/docs/seller/api-monetization" className={linkStyle}>API pricing models guide</a> for context on choosing a price.</p>
       </GuideSection>
       <GuideSection id="test" title="Run a sandbox call">
@@ -259,6 +260,60 @@ export const sellerDocs: DocSection = {
   slug: "seller",
   description: "Automate operations, publish HTTP and MCP tools, and recover paid calls.",
   pages: [
+    {
+      slug: "inspect", title: "Inspect an x402 API before signing",
+      summary: "Compare the HTTP resource, exact amount and Base Sepolia asset before you approve a payment.",
+      content: <GuideSection id="read-terms" title="Start with a free metadata request">
+        <p>Use GET on the published HTTP endpoint. This reads its schema without creating a purchase. Check the seller address against a trusted source. For the synthetic forecast, run this in a shell.</p>
+        <pre className="overflow-auto">curl -fsS https://paygate402.com/x402/tools/36fb313b-c571-4616-b551-019e8a66b7ef</pre>
+        <p>Expect an exact offer on <code>eip155:84532</code>. The amount string <code>20000</code> corresponds to 0.02 test USDC at six decimals. Compare the asset contract with the Circle list. A different recipient, network or amount is a reason to stop.</p>
+        <p>For a purchase, POST valid arguments and read the Base64-encoded <code>PAYMENT-REQUIRED</code> header. Keep its resource URL private. Use the <a href="/tools/x402-validator">validator</a> for GET-only inspection.</p>
+        <a href="https://github.com/x402-foundation/x402/blob/main/specs/transports-v2/http.md">HTTP v2 transport specification</a>
+      </GuideSection>,
+    },
+    {
+      slug: "recovery", title: "Recover a paid API call after a disconnect",
+      summary: "Use the original receipt to distinguish a settlement delay from a delivery failure.",
+      content: <GuideSection id="original" title="Keep the original purchase">
+        <p>Save the private purchase URL before payment. The <a href="/docs/seller/testnet-demo">buyer script</a> writes a recovery file. From the working directory, replace the filename with the file it created.</p>
+        <pre className="overflow-auto">node paygate402-public-demo.mjs recover ./purchase.json</pre>
+        <p>A succeeded purchase returns the stored response. For a failed delivery, retain the receipt and contact the publisher with the purchase ID. Never send the private URL. Access expires after 30 days.</p>
+        <p>When settlement is unknown, reconcile the original purchase. Never sign a second transfer to resolve a timeout. A mutation can resume only if the upstream confirms it did not run. See the <a href="/docs/seller/buyer-payments">state table</a>.</p>
+        <a href="https://docs.x402.org/">x402 payment lifecycle</a>
+      </GuideSection>,
+    },
+    {
+      slug: "openapi", title: "Convert one OpenAPI operation to a paid MCP tool",
+      summary: "Review a typed request, configure credentials and control when a selected operation becomes public.",
+      content: <GuideSection id="choose" title="Check the contract before publishing">
+        <p>Open the <a href="/tools/openapi-to-x402">converter</a> and select the example stock lookup. Its required path parameter becomes a string input named <code>sku</code>. Inspect the generated mapping.</p>
+        <pre className="overflow-auto">{JSON.stringify({ input:"sku", in:"path", name:"sku" },null,2)}</pre>
+        <p>Replace the example host with an HTTPS server you control. Use JSON or YAML, inline typed fields or local components. External references, YAML aliases and arbitrary patterns are unsupported. Keep tokens out of the document.</p>
+        <p>In the Dashboard, import the selected operation and set the upstream credential separately. Test against a disposable record before publishing. Review its public schema and compare MCP tool inputs with the HTTP metadata.</p>
+        <a href="https://spec.openapis.org/oas/v3.1.0">OpenAPI 3.1 specification</a>
+      </GuideSection>,
+    },
+    {
+      slug: "costs", title: "Estimate a sustainable price per API call",
+      summary: "Model failed calls and fixed costs separately from gross seller volume.",
+      content: <GuideSection id="inputs" title="Start with a month of attempts">
+        <p>Open the <a href="/tools/x402-pricing-calculator">calculator</a>. With 1,000 attempts, 2% failures and a hypothetical $0.02 price, 980 deliveries produce $19.60 in gross volume under a delivery-only model.</p>
+        <p>Enter upstream and inference charges for each success. Include wasted work on failures and estimated refund costs. Allocate monthly support and monitoring to the platform. A zero platform fee and subscription produce zero platform revenue, even when the seller has positive contribution.</p>
+        <p>The testnet gateway settles before calling the upstream. A failed call can therefore need manual remediation. Run a second scenario for higher failures and compare the break-even price. Check current allowances before estimating facilitator costs.</p>
+        <a href="https://docs.cdp.coinbase.com/x402/seller/facilitator">Facilitator pricing and schemes</a>
+      </GuideSection>,
+    },
+    {
+      slug: "discovery", title: "Prepare x402 Bazaar discovery metadata",
+      summary: "Validate a service description and input examples for HTTP and MCP without submitting a listing.",
+      content: <GuideSection id="review" title="Review each transport separately">
+        <p>After saving a draft, authenticate to the seller API and read the following resource. Replace the ID with the operation UUID. The request uses the same workspace key as your <a href="/docs/seller/api">CI setup</a>.</p>
+        <pre className="overflow-auto">GET /api/seller/v1/operations/&#123;id&#125;/discovery</pre>
+        <p>Inspect the HTTP JSON body and MCP tool example. A valid declaration passes schema and format checks. The example must contain only public values. Keep credentials, recovery URLs and private response examples out of discovery data.</p>
+        <p>Publication makes the tool available in the PayGate402 directory. External catalog submission needs separate authorization and confirmation from the catalog. Testnet support varies.</p>
+        <a href="https://docs.x402.org/extensions/bazaar">Official Bazaar discovery extension</a>
+      </GuideSection>,
+    },
     {
       slug: "testnet-demo",
       title: "Try the Base Sepolia Demo over HTTP and MCP",

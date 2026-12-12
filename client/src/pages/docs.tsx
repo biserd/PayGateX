@@ -147,7 +147,7 @@ function DocsHomepage() {
             <h3 className="text-lg font-semibold text-gray-900 mb-3">{section.title}</h3>
             <p className="text-gray-600 text-sm mb-4">{section.description}</p>
             <div className="space-y-2">
-              {section.pages.slice(0, 3).map((page) => (
+              {section.pages.map((page) => (
                 <Button
                   key={page.slug}
                   asChild

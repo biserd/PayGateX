@@ -6,7 +6,7 @@ export default function PrivacyPolicy() {
   
   useSEO({
     title: 'Privacy Policy - PayGate x402',
-    description: 'PayGate x402 privacy policy. Learn how we collect, use, store, and protect your personal data and blockchain wallet information. GDPR compliant and transparent data practices.',
+    description: 'Read how PayGate402 handles account information, API configuration and testnet payment records.',
     path: '/privacy',
     keywords: 'privacy policy, data protection, blockchain privacy, GDPR, data security'
   });

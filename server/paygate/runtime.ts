@@ -1,4 +1,5 @@
 import { HTTPFacilitatorClient } from "@x402/core/server";
+import { paymentPolicy } from "./policy";
 import { network, paymentService } from "./payment";
 import { upstreamPolicy } from "./upstream";
 
@@ -10,6 +11,7 @@ export interface PaygateTestFixtures {
 }
 
 export async function paygateRuntime(origin: string, secret: string, fixtures?: PaygateTestFixtures) {
+  if (process.env.PAYGATE_MAINNET_ENABLED === "1") throw new Error("Mainnet release gates are closed");
   const url = new URL(origin);
   const local = url.protocol === "http:" && url.hostname === "127.0.0.1";
   if ((!local && url.protocol !== "https:") || url.href !== url.origin + "/") {
@@ -32,7 +34,7 @@ export async function paygateRuntime(origin: string, secret: string, fixtures?: 
     throw new Error("Facilitator must support v2 exact payments on Base Sepolia");
   }
   return {
-    origin: url.origin, key: Buffer.from(secret, "hex"),
+    policy: paymentPolicy(!!fixtures), origin: url.origin, key: Buffer.from(secret, "hex"),
     upstream: upstreamPolicy(new Set(sandbox), timeout),
     payments: paymentService(facilitator, fixtures?.rpcUrl ?? process.env.PAYGATE_RPC_URL),
   };

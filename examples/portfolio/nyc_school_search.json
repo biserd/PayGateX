@@ -1,0 +1,68 @@
+{
+  "environment": "testnet",
+  "approval": "fixture-only",
+  "config": {
+    "name": "nyc_school_search",
+    "description": "Find public school records for a district and grade band.",
+    "url": "https://nycschoolsratings.com/api/v1/schools",
+    "method": "GET",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "district": {
+          "type": "string",
+          "enum": [
+            "01",
+            "02",
+            "03"
+          ]
+        },
+        "grade_band": {
+          "type": "string",
+          "enum": [
+            "elementary",
+            "middle",
+            "high"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        }
+      },
+      "required": [
+        "district",
+        "grade_band",
+        "limit"
+      ],
+      "additionalProperties": false
+    },
+    "mappings": [
+      {
+        "input": "district",
+        "name": "district",
+        "in": "query"
+      },
+      {
+        "input": "grade_band",
+        "name": "grade_band",
+        "in": "query"
+      },
+      {
+        "input": "limit",
+        "name": "limit",
+        "in": "query"
+      }
+    ],
+    "price": "0.02",
+    "category": "Data"
+  },
+  "input": {
+    "district": "02",
+    "grade_band": "elementary",
+    "limit": 2
+  },
+  "payoutEnv": "PAYGATE_PAYOUT",
+  "bearerEnv": "SCHOOL_API_KEY"
+}

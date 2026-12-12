@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
@@ -263,6 +264,33 @@ try {
   const unpaid = await quote(wxUrl, wx);
   assert.equal(unpaid.requirement.accepts[0].amount, "20000");
   const badSig = await buyerPayment.createPaymentPayload(unpaid.requirement);
+  {
+    const directory = (await call("/api/public/directory")).data;
+    assert(directory.some((item: { id: string }) => item.id === weather.id));
+    assert(!JSON.stringify(directory).includes(demo.weather));
+    const detail = await gatewayFetch(origin + "/services/" + weather.id);
+    assert.equal(detail.status,200);
+    const html = await detail.text();
+    assert(html.includes(weather.name) && !html.includes(demo.weather));
+    const draft = await call(pathFor(weather) + "/discovery", "GET", undefined, owner.bearer);
+    assert.equal(draft.data.valid, true, JSON.stringify(draft.data));
+    await call(pathFor(weather) + "/discovery", "GET", undefined, outsider.bearer, 404);
+    if (d1) await call("/api/public/inspect", "POST", { url: "https://127.0.0.1/", authorized: true }, {}, 400);
+    say("private discovery preparation, Bazaar HTTP and MCP validation and public listing");
+  }
+  const beforeInvalid = demo.settlements;
+  for (const change of [{ network: "eip155:8453" }, { asset: demo.seller.address },
+    { amount: "20001" }, { payTo: demo.buyer.address }]) {
+    const rejected = await gatewayFetch(wxUrl, init(wx, { ...badSig, accepted: { ...badSig.accepted, ...change } }));
+    assert.equal(rejected.status, 409);
+  }
+  const expiredPayment = structuredClone(badSig);
+  (expiredPayment.payload.authorization as { validBefore: string }).validBefore = "1";
+  assert.equal((await gatewayFetch(wxUrl, init(wx, expiredPayment))).status, 409);
+  assert.equal(demo.settlements, beforeInvalid);
+  const storedQuote = await database.query<{ resource: unknown }>("SELECT resource FROM paygate_purchases WHERE id = $1", [unpaid.body.purchaseId]);
+  assert(!JSON.stringify(storedQuote.rows).includes(unpaid.body.recoveryUrl.split("/").pop()));
+  say("atomic amount, token, recipient, network and expiration rejection, recovery secret absent from stored resource");
   badSig.payload.signature = "0x" + "0".repeat(130);
   const denied = await gatewayFetch(wxUrl, init(wx, badSig));
   assert.equal(denied.status, 402);
@@ -388,9 +416,28 @@ try {
   assert.equal(await demo.balance(demo.seller.address), 200_000n);
   await call("/api/keys/" + outsider.keyId, "DELETE", undefined, { cookie: outsider.cookie });
   await call(api, "GET", undefined, outsider.bearer, 401);
-  say("price edits, stale-quote rejection, pause, purchase recovery, metering and key revocation");
+  await database.query("UPDATE paygate_purchases SET created_at=$1 WHERE id=$2",
+    [new Date(Date.now()-31*86400000).toISOString(), unpaid.body.purchaseId]);
+  await call(unpaid.body.recoveryUrl, "GET", undefined, {}, 410);
+  say("price edits, stale-quote rejection, pause, purchase recovery and expiry, metering and key revocation");
 
   if (d1 && !serving) {
+    for (const name of ["aihackr_markdown", "aihackr_links", "nyc_school_search"]) {
+      const manifest = JSON.parse(await readFile(new URL("../examples/portfolio/" + name + ".json", import.meta.url), "utf8"));
+      const config = { ...manifest.config, payTo: demo.seller.address, url: demo.weather + new URL(manifest.config.url).pathname };
+      const draft = (await call(api, "POST", { config, auth: { type: "bearer", value: secret } }, owner.bearer, 201)).data;
+      const path = pathFor(draft);
+      const body = { revision: draft.revision };
+      assert.equal((await call(path + "/test", "POST", { ...body, input: manifest.input }, owner.bearer)).data.ok, true);
+      const published = (await call(path + "/publish", "POST", body, owner.bearer)).data;
+      const delivery = await (await paidFetch(published.connection.http, init(manifest.input))).json();
+      assert.equal(delivery.result.synthetic, true);
+      assert.equal(delivery.receipt.amount, "20000");
+      assert.equal((await call(delivery.recoveryUrl)).data.receipt.transaction, delivery.receipt.transaction);
+      await call(path + "/pause", "POST", { revision: published.revision }, owner.bearer);
+      assert(!(await call("/api/public/directory")).data.some((item: SellerOperation) => item.id === published.id));
+    }
+    say("three portfolio contracts via isolated authenticated fixtures, paid HTTP, receipt recovery and pause");
     const sampleHttp = origin + "/x402/tools/" + publicDemo.id;
     const sampleMcp = origin + "/mcp/" + publicDemo.id;
     const sample = (await call(sampleHttp)).data;
@@ -428,13 +475,13 @@ try {
     assert.deepEqual(recoveredSample.result, forecast);
     assert.equal(recoveredSample.receipt.transaction, purchase.paymentResponse?.transaction);
     assert.notEqual(recoveredSample.purchaseId, sampleResult.purchaseId);
-    assert.equal(await demo.balance(demo.seller.address), 240_000n);
+    assert.equal(await demo.balance(demo.seller.address), 300_000n);
 
     for (let i = 0; i < 6; i++) await quote(sampleHttp, publicDemo.input);
     await call(sampleHttp, "POST", publicDemo.input, {}, 429);
     const duplicate = await (await gatewayFetch(sampleHttp, init(publicDemo.input, signedSample))).json();
     assert.equal(duplicate.receipt.transaction, sampleResult.receipt.transaction);
-    assert.equal(await demo.balance(demo.seller.address), 240_000n);
+    assert.equal(await demo.balance(demo.seller.address), 300_000n);
     say("public forecast over HTTP and MCP, payout, private recovery, seller isolation, and quote limit with paid replay");
   }
 

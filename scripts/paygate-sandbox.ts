@@ -74,6 +74,7 @@ export async function sandboxDatabase(cleanup: Array<() => Promise<unknown>>) {
   await database.exec(baseSchema);
   await database.exec(await readFile(new URL("../migrations/0001_paygate402.sql", import.meta.url), "utf8"));
   await database.exec(await readFile(new URL("../migrations/0002_passwordless_auth.sql", import.meta.url), "utf8"));
+  await database.exec(await readFile(new URL("../migrations/0003_reliability.sql", import.meta.url), "utf8"));
   const pg = new PGLiteSocketServer({ db: database, host: "127.0.0.1", port: 0, maxConnections: 12 });
   await pg.start();
   cleanup.push(() => pg.stop());
@@ -134,6 +135,23 @@ export async function sandbox(cleanup: Array<() => Promise<unknown>>) {
   cleanup.push(facilitatorServer.close);
 
   const weather = express();
+  weather.use(express.json());
+  weather.use(["/v2", "/api/v1"], (req, res, next) => {
+    if (req.get("Authorization") !== "Bearer " + secret) return res.sendStatus(401);
+    next();
+  });
+  weather.post("/v2/scrape", (req, res) => {
+    if (req.body.url !== "https://fixtures.aihackr.com/" || req.body.formats?.[0] !== "markdown") return res.sendStatus(400);
+    res.json({ synthetic: true, data: { markdown: "# Example" } });
+  });
+  weather.post("/v2/map", (req, res) => {
+    if (req.body.url !== "https://fixtures.aihackr.com/" || req.body.limit !== 3) return res.sendStatus(400);
+    res.json({ synthetic: true, links: ["https://fixtures.aihackr.com/"] });
+  });
+  weather.get("/api/v1/schools", (req, res) => {
+    if (req.query.grade_band !== "elementary" || req.query.limit !== "2" || req.query.district !== "02") return res.sendStatus(400);
+    res.json({ synthetic: true, data: [{ name: "Example school" }] });
+  });
   let reads = 0;
   weather.get("/forecast/:city", async (req, res) => {
     reads++;

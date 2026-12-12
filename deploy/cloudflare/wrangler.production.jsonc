@@ -3,6 +3,7 @@
   "main": "worker.js",
   "compatibility_date": "2026-11-13",
   "workers_dev": false,
+  "triggers": { "crons": ["11 */12 * * *"] },
   "preview_urls": false,
   "vars": {
     "PAYGATE_PUBLIC_URL": "https://paygate402.com",

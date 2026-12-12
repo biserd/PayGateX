@@ -4,13 +4,15 @@ PayGate402 publishes an existing JSON API operation as a priced HTTP endpoint an
 
 ## Run the complete sandbox
 
-Requires Node.js 20+ and npm. No credentials, cloud database, testnet wallet, or funds are needed. From this branch:
+Use Node.js 24 and npm 10. No credentials, cloud database, testnet wallet, or funds are needed. From this branch:
 
 ```sh
 npm ci
 npm run check:paygate
 npm run build
 npm run test:paygate
+npm run test:paygate:d1
+npm run test:readiness
 npm run demo:paygate -- --serve
 ```
 
@@ -46,7 +48,7 @@ Set these variables before starting:
 
 Generate each secret independently with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Keep the encryption key across restarts and outside the database. Start with `node dist/index.js` with `NODE_ENV=production` (PowerShell: `$env:NODE_ENV = 'production'; node dist/index.js`).
 
-Request a one-time link at `/auth` and confirm sign-in to open **Paid tools**. Links expire in 15 minutes and a first sign-in creates a seller workspace. Only Base Sepolia USDC is supported. To pay on public testnet, use a funded Base Sepolia USDC buyer and a valid seller wallet. Default upstreams require a public HTTPS destination on port 443, without redirects, user info, query strings, or fragments. Buyer inputs can supply query parameters and path fields. The local demo permits only operator-listed `127.0.0.1` fixture origins. Keep `PAYGATE_ENABLE_LEGACY` unset because the old v1 demo uses a shared demo organization.
+Request a one-time link at `/auth` and open it to enter **Dashboard**. Links expire in 15 minutes and a first sign-in creates a seller workspace. Only Base Sepolia USDC is supported. To pay on public testnet, use a funded Base Sepolia USDC buyer and a valid seller wallet. Default upstreams require a public HTTPS destination on port 443, without redirects, user info, query strings, or fragments. Buyer inputs can supply query parameters and path fields. The local demo permits only operator-listed `127.0.0.1` fixture origins. Keep `PAYGATE_ENABLE_LEGACY` unset because the old v1 demo uses a shared demo organization.
 
 ## Seller API
 
@@ -55,10 +57,10 @@ Prefix: `/api/seller/v1/operations`. Use the console's sign-in cookie or `Author
 | Method and path relative to prefix | Body / result |
 | --- | --- |
 | `GET /` | List your operations |
-| `POST /import` | `{document,path,method}` → editable partial configuration from one OpenAPI 3.0/3.1 JSON operation |
+| `POST /import` | `{document,path,method}` → editable partial configuration from one compatible OpenAPI 3.0/3.1 operation in a JSON object or JSON/YAML string |
 | `POST /` | `{config,auth?}` → new draft and its revision |
 | `GET /:id` | Get configuration and current revision; includes `hasAuth`, never the secret |
-| `PUT /:id` | `{config,revision,auth?}` → replace config and return to draft; omit auth to keep it, explicitly set `{type:"none"}` to remove it |
+| `PUT /:id` | `{config,revision,auth?,confirmPayTo?}` → replace config and return to draft. For a payout change repeat the new address in `confirmPayTo`. Omit auth to keep it on the same origin. Explicitly set `{type:"none"}` to remove it |
 | `POST /:id/test` | `{revision,input}` → sandbox upstream response; a real upstream call without payment |
 | `POST /:id/publish` | `{revision}` → publish a tested revision, return HTTP/MCP connection details |
 | `PATCH /:id/price` | `{revision,price}` → update price without rerunning a previously passed upstream test |
@@ -91,7 +93,7 @@ Example create request body (use your actual upstream and payout wallet):
 }
 ```
 
-The console calls these same endpoints. Supported upstream auth types are `none`, `bearer` and a custom `x-*` header. Credentials are encrypted in the operation and purchase snapshot; no buyer request headers are forwarded. The OpenAPI importer supports inline path/query parameters and inline JSON object bodies. It does not fetch specs or resolve references. Store CI credentials in your CI secret store.
+The console calls these same endpoints. Supported upstream auth types are `none`, `bearer` and a custom `x-*` header. Credentials are encrypted in the operation and purchase snapshot; no buyer request headers are forwarded. The OpenAPI importer supports inline path/query parameters and inline JSON object bodies. It resolves bounded local references and rejects external references. Store CI credentials in your CI secret store.
 
 ## Buyer flow and recovery
 
@@ -100,7 +102,7 @@ The console calls these same endpoints. Supported upstream auth types are `none`
 3. **Save the quote's `resource.url` before retrying.** It is the private purchase recovery URL, containing the purchase ID and a random recovery credential. The ID alone cannot retrieve a result. Treat the URL like a bearer secret; do not share or log it. It is also in the HTTP challenge body. The official SDK copies it into the retry payment payload. HTTP sends `PAYMENT-SIGNATURE`; MCP uses `_meta["x402/payment"]`.
 4. On settlement, the server attaches the x402 settlement response as `PAYMENT-RESPONSE` or `_meta["x402/payment-response"]`. The JSON result contains the purchase ID, state, result when available and the receipt with recipient, amount, payer, network and transaction. Repeat the same paid request or read `GET <recoveryUrl>`. A new unsigned call creates a new quote and should not be used to recover a paid call.
 
-Quotes expire after five minutes or when the seller edits, pauses or republishes the operation. The payment authorization nonce is unique across purchases. Concurrent retries cannot run settlement or fulfillment twice. A terminal upstream failure returns HTTP 424 with the settled receipt. The MVP does not automatically refund it.
+Recovery links expire 30 days from quote creation. Quotes expire after five minutes or when the seller edits, pauses or republishes the operation. The payment authorization nonce is unique across purchases. Concurrent retries cannot run settlement or fulfillment twice. A terminal upstream failure returns HTTP 424 with the settled receipt. The MVP does not automatically refund it.
 
 | State | Next step |
 | --- | --- |
@@ -111,6 +113,8 @@ Quotes expire after five minutes or when the seller edits, pauses or republishes
 | `succeeded`, `failed` | Read the stored outcome and receipt |
 
 For a mutating operation, configure a same-origin `statusUrl`. PayGate402 sends `Idempotency-Key: <purchaseId>` on the call and queries the status URL with `?purchaseId=<purchaseId>`. The status endpoint must return `{"state":"succeeded","result":...}`, `{"state":"failed"}`, `{"state":"pending"}`, or `{"state":"not_executed"}`. Return `not_executed` only when the original request cannot later commit. If that guarantee is unavailable, leave the purchase unresolved until the upstream can confirm its outcome.
+
+See the [seller CLI](SDK_AND_CLI.md) and [deployment guide](DEPLOY-PAYGATE402.md). Run the local payment suites and check the release-specific migrations first.
 
 ## Compatibility and release limits
 

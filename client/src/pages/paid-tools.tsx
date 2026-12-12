@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SellerLayout } from "@/components/seller-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { parseSpec, report } from "@shared/operation-preview";
 import { sandboxArguments } from "@/lib/test-arguments";
 import type { Activity, OperationInput, SellerOperation, UpstreamAuth } from "@shared/paygate";
 
@@ -52,8 +53,11 @@ export default function PaidTools() {
   const [test, setTest] = useState<unknown>();
   const [openapi, setOpenapi] = useState(false);
   const [document, setDocument] = useState("");
-  const [path, setPath] = useState("");
-  const [verb, setVerb] = useState("GET");
+  const preview = useMemo(() => {
+    if (!document.trim()) return { rows: [] };
+    try { return { rows: report(parseSpec(document)) }; }
+    catch (error) { return { rows: [], error: (error as Error).message }; }
+  }, [document]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [step, setStep] = useState(1);
@@ -62,13 +66,22 @@ export default function PaidTools() {
   const activity = useQuery<Activity>({
     queryKey: [`${api}/${selected?.id}/activity`], enabled: !!selected, refetchInterval: selected ? 5000 : false,
   });
+  const discovery = useQuery<{ valid: boolean; submission: string }>({
+    queryKey: [api + "/" + selected?.id + "/discovery", String(selected?.revision)],
+    queryFn: async ({ queryKey }) => {
+      const response = await fetch(String(queryKey[0]));
+      if (!response.ok) throw new Error("Review inputs");
+      return response.json();
+    },
+    enabled: !!selected?.connection, retry: false,
+  });
   function set<K extends keyof OperationInput>(k: K, v: OperationInput[K]) {
     setDraft(current => ({ ...current, [k]: v }));
   }
   function load(op?: SellerOperation) {
     select(op);
     const d: OperationInput = op ? {
-      name: op.name, description: op.description, url: op.url, method: op.method, inputSchema: op.inputSchema,
+      name: op.name, category: op.category, description: op.description, url: op.url, method: op.method, inputSchema: op.inputSchema,
       mappings: op.mappings, price: op.price, payTo: op.payTo, statusUrl: op.statusUrl,
     } : empty;
     setDraft(d);
@@ -98,8 +111,10 @@ export default function PaidTools() {
       const auth: UpstreamAuth | undefined = authType === "keep" ? undefined : authType === "none" ? { type: "none" }
         : authType === "bearer" ? { type: "bearer", value: secret } : { type: "header", header, value: secret };
       const config = { ...draft, statusUrl: draft.statusUrl || undefined, inputSchema: JSON.parse(schema), mappings: JSON.parse(mappings) };
+      const payoutChanged = selected && selected.payTo.toLowerCase() !== draft.payTo.toLowerCase();
+      if (payoutChanged && !window.confirm("Change the Base Sepolia payout wallet to " + draft.payTo + "?")) return;
       const op = await send<SellerOperation>(selected ? "PUT" : "POST", selected ? `${api}/${selected.id}` : api,
-        { config, auth, revision: selected?.revision });
+        { config, auth, revision: selected?.revision, confirmPayTo: payoutChanged ? draft.payTo : undefined });
       setSecret("");
       setAuthType(op.hasAuth ? "keep" : "none");
       setTest(undefined);
@@ -147,22 +162,23 @@ export default function PaidTools() {
       {step === 1 && <Panel title="1. Connect and price your API">
         <div className="flex gap-2">
           <Button variant={openapi ? "outline" : "secondary"} onClick={() => setOpenapi(false)}>Enter manually</Button>
-          <Button variant={openapi ? "secondary" : "outline"} onClick={() => setOpenapi(true)}>Import OpenAPI JSON</Button>
+          <Button variant={openapi ? "secondary" : "outline"} onClick={() => setOpenapi(true)}>Import OpenAPI</Button>
         </div>
         {openapi && <div className="space-y-3 rounded-lg bg-slate-50 p-3">
-          <Field label="OpenAPI 3 JSON"><Textarea rows={6} value={document} onChange={e => setDocument(e.target.value)} /></Field>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Operation path"><Input placeholder="/items/{id}" value={path} onChange={e => setPath(e.target.value)} /></Field>
-            <Field label="HTTP method"><select className={selectClass} value={verb} onChange={e => setVerb(e.target.value)}>
-              {["GET", "POST", "PUT", "PATCH", "DELETE"].map(m => <option key={m}>{m}</option>)}</select></Field>
-          </div>
-          <Button variant="outline" disabled={busy} onClick={() => void act(async () => {
-            const imported = await send<Omit<OperationInput, "price" | "payTo">>("POST", api + "/import", { document: JSON.parse(document), path, method: verb });
-            setDraft({ ...draft, ...imported });
-            setSchema(pretty(imported.inputSchema));
-            setMappings(pretty(imported.mappings));
-            setOpenapi(false);
-          })}>Load operation</Button>
+          <Field label="OpenAPI 3 JSON or YAML"><Textarea rows={6} maxLength={120000} value={document} onChange={e => setDocument(e.target.value)} /></Field>
+          {preview.error && <p role="alert">{preview.error}</p>}
+          {preview.rows.map(row => <div key={row.name} className="space-y-2 break-words">
+            <strong>{row.name}</strong> {row.reason || (row.security ? "Configure upstream authentication below." : "")}
+            {row.config && <Button variant="outline" onClick={() => {
+              if (!row.config) return;
+              setDraft({ ...empty, ...row.config, price: draft.price, payTo: draft.payTo });
+              setSchema(pretty(row.config.inputSchema));
+              setMappings(pretty(row.config.mappings));
+              setAuthType("none");
+              setSecret("");
+              setOpenapi(false);
+            }}>Use this operation</Button>}
+          </div>)}
         </div>}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Tool name"><Input value={draft.name} onChange={e => set("name", e.target.value)} placeholder="weather_forecast" /></Field>
@@ -171,6 +187,8 @@ export default function PaidTools() {
           <Field label="Upstream URL"><Input value={draft.url} onChange={e => set("url", e.target.value)} placeholder="https://api.example.com/forecast" /></Field>
           <Field label="Outcome status URL (optional)"><Input value={draft.statusUrl ?? ""} onChange={e => set("statusUrl", e.target.value)} placeholder="https://api.example.com/call-status" /></Field>
         </div>
+        <Field label="Directory category"><select className={selectClass} value={draft.category ?? "Other"} onChange={e => set("category",e.target.value as OperationInput["category"])}>
+          {["Other","Data","AI","Developer tools","Weather"].map(c => <option key={c}>{c}</option>)}</select></Field>
         <Field label="Buyer-facing description"><Textarea value={draft.description} onChange={e => set("description", e.target.value)} /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Typed inputs (JSON Schema)"><Textarea className="font-mono" rows={7} value={schema} onChange={e => setSchema(e.target.value)} /></Field>
@@ -190,8 +208,11 @@ export default function PaidTools() {
       </Panel>}
       {step === 2 && selected && <Panel title="2. Test the upstream">
         <p className="text-sm text-slate-600">Review the suggested values and fill in any missing inputs. The sandbox sends a real request to your upstream without payment. Use test data for operations that change records.</p>
+        <p className="break-all font-mono text-sm">{selected.method} {selected.url}</p>
+        {selected.method !== "GET" && <p role="alert" className="font-semibold text-amber-900">This request may change or delete upstream data. Use an isolated test endpoint.</p>}
         <Field label="Sample arguments (JSON)"><Textarea className="font-mono" rows={6} value={sample} onChange={e => setSample(e.target.value)} /></Field>
         <Button disabled={busy} onClick={() => void act(async () => {
+          if (selected.method !== "GET" && !window.confirm("Send this real " + selected.method + " request to your upstream?")) return;
           const result = await send<{ ok: boolean }>("POST", `${api}/${selected.id}/test`, { revision: selected.revision, input: JSON.parse(sample) });
           setTest(result);
           if (result.ok) await refresh({ ...selected, tested: true });
@@ -202,10 +223,15 @@ export default function PaidTools() {
       {step === 3 && selected && <>
         <Panel title="3. Publish and connect">
           <p className="text-sm text-slate-600">Status: <strong>{selected.status}</strong> · {selected.price} USDC per call</p>
+          <p className="break-words text-sm">Base Sepolia · {selected.tested ? "Sandbox passed" : "Sandbox required"} · Publishing lists the name, description, inputs and price publicly.</p>
           {selected.status === "published"
             ? <Button disabled={busy} variant="outline" onClick={() => void control("pause")}>Pause tool</Button>
             : <Button disabled={busy || !selected.tested} onClick={() => void control("publish")}>Publish tool</Button>}
           {selected.connection && <div className="space-y-3">
+            <p>Base Sepolia directory · Published</p>
+            <p>Bazaar · {discovery.isLoading ? "Checking metadata…" : discovery.data?.valid ? "Metadata valid, awaiting submission approval" : "Review the sample input and schema"}</p>
+            <a className="block text-blue-700 underline" href={"/services/" + selected.id}>Review your public listing</a>
+            <a className="block text-blue-700 underline" href="/docs/seller/buyer-payments">Make your first test payment</a>
             {([["HTTP endpoint (POST)", selected.connection.http], ["MCP server and tool", pretty({
               url: selected.connection.mcp, tool: selected.connection.tool,
             })]] as const).map(([label, value]) => <div key={label}>
@@ -221,7 +247,7 @@ export default function PaidTools() {
         </Panel>
         <Panel title="Recent activity">
           {activity.isError ? <p>Could not load activity.</p> : !activity.data ? <p>Loading activity…</p> : <>
-            <p className="text-sm text-slate-600">{activity.data.calls} calls · {formatUsdc(activity.data.revenueAtomic)} USDC settled · {activity.data.failures} failed or unknown</p>
+            <p className="text-sm text-slate-600">{activity.data.settled} settlements · {activity.data.delivered} deliveries · {formatUsdc(activity.data.revenueAtomic)} test USDC · {activity.data.unresolved} pending review · {activity.data.failures} failed or unknown</p>
             {activity.data.recent.length ? <div className="overflow-x-auto">
               <table className="w-full text-left text-sm"><thead><tr><th>Time</th><th>Purchase</th><th>State</th><th>Settled</th><th>Upstream</th></tr></thead>
                 <tbody>{activity.data.recent.map(row => <tr key={row.id} className="border-t">

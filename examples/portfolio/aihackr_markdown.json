@@ -1,0 +1,59 @@
+{
+  "environment": "testnet",
+  "approval": "fixture-only",
+  "config": {
+    "name": "aihackr_markdown",
+    "description": "Convert the AIHackr fixture to Markdown.",
+    "url": "https://aihackr.com/v2/scrape",
+    "method": "POST",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "enum": [
+            "https://fixtures.aihackr.com/"
+          ]
+        },
+        "formats": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "type": "string",
+            "enum": [
+              "markdown"
+            ]
+          }
+        }
+      },
+      "required": [
+        "url",
+        "formats"
+      ],
+      "additionalProperties": false
+    },
+    "mappings": [
+      {
+        "input": "url",
+        "name": "url",
+        "in": "body"
+      },
+      {
+        "input": "formats",
+        "name": "formats",
+        "in": "body"
+      }
+    ],
+    "price": "0.02",
+    "category": "Data"
+  },
+  "input": {
+    "url": "https://fixtures.aihackr.com/",
+    "formats": [
+      "markdown"
+    ]
+  },
+  "payoutEnv": "PAYGATE_PAYOUT",
+  "bearerEnv": "AIHACKR_API_KEY"
+}

@@ -6,6 +6,8 @@ import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/com
 
 const links = [
   { href: "/#how-it-works", label: "How it works", icon: Plug },
+  { href: "/directory", label: "Directory", icon: Coins },
+  { href: "/tools/x402-validator", label: "Tools", icon: Plug },
   { href: "/docs", label: "Docs", icon: BookOpen },
 ];
 
@@ -27,9 +29,9 @@ export function PublicHeader() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white [font-family:Geist,system-ui,sans-serif]">
-      <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-3 px-4 sm:px-10 md:grid md:grid-cols-[1fr_auto_1fr]">
+      <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-3 px-4 sm:px-10 lg:grid lg:grid-cols-[1fr_auto_1fr]">
         <SiteBrand />
-        <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
+        <nav aria-label="Main navigation" className="hidden items-center gap-1 lg:flex">
           {links.map(({ href, label }) => (
             <a key={href} href={href} aria-current={href === "/docs" && docsActive ? "page" : undefined}
               className={cn("rounded-lg px-3.5 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950",
@@ -38,7 +40,7 @@ export function PublicHeader() {
             </a>
           ))}
         </nav>
-        <div className="flex items-center gap-2 md:justify-self-end">
+        <div className="flex items-center gap-2 lg:justify-self-end">
           <a href={user ? "/dashboard" : "/auth"} data-testid="button-login"
             className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg bg-slate-900 px-3 text-sm font-semibold text-white transition-colors hover:bg-blue-800 sm:px-4">
             {user ? "Dashboard" : "Sign in"}
@@ -47,7 +49,7 @@ export function PublicHeader() {
           <Sheet>
             <SheetTrigger asChild>
               <button type="button" aria-label="Open menu" data-testid="mobile-menu-button"
-                className="grid size-10 place-items-center rounded-lg border border-slate-200 text-slate-800 hover:bg-slate-50 md:hidden">
+                className="grid size-10 place-items-center rounded-lg border border-slate-200 text-slate-800 hover:bg-slate-50 lg:hidden">
                 <Menu size={21} aria-hidden="true" />
               </button>
             </SheetTrigger>

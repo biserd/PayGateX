@@ -1,5 +1,8 @@
 import type { Express } from "express";
 import { z } from "zod";
+import { hookService } from "./hooks";
+import { inspectTerms } from "../paygate/discovery";
+import { Problem } from "../paygate/upstream";
 import { PaygateStore } from "../paygate/store";
 import { registerPaygate } from "../paygate/routes";
 import { paygateRuntime, type PaygateTestFixtures } from "../paygate/runtime";
@@ -40,24 +43,45 @@ export async function registerCloudflareApi(app: Express, options: {
     }
   });
 
+  app.post(["/x402/tools/:id", "/mcp/:id", "/x402/purchases/:id/:access/:action"], async (req, res, next) => {
+    try {
+      if (!await takeRequestSlot(db, "gateway:" + req.ip, 120, 60)) {
+        return res.set("Retry-After", "60").status(429).json({ error: "Rate limit reached. Check the original purchase before retrying." });
+      }
+      next();
+    } catch (error) { next(error); }
+  });
   const identity = registerIdentity(app, db, origin, mailer);
   if (origin === siteOrigin || (fixtures && options.demoTestPayTo)) {
     await registerPublicDemo(app, db, origin, options.demoTestPayTo);
   }
+  const hooks = process.env.PAYGATE_WEBHOOKS === "1" ? hookService(db, runtime.upstream, runtime.key) : undefined;
+  if (hooks) {
+    const tick = async () => {
+      try { await hooks.dispatch(); } catch { console.warn("Webhook queue unavailable"); }
+      setTimeout(tick, 15000).unref();
+    };
+    void tick();
+  }
   registerPaygate(app, {
+    hooks,
     ...runtime, store: new PaygateStore(db, "sqlite"), identity, getSeller: identity.seller,
   });
 
-  app.get("/api/public/directory/categories", (_req, res) => res.json([]));
-  app.get("/api/public/directory", async (_req, res, next) => {
+  app.post("/api/public/inspect", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!req.is("application/json") || (req.get("Origin") && req.get("Origin") !== origin)) return res.sendStatus(403);
+    const input = z.object({ url: z.string().max(2048), authorized: z.literal(true) }).strict().safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: "Confirm permission to inspect this public endpoint" });
     try {
-      const { rows } = await db.query<{ id: string; name: string; description: string; price: string }>(
-        `SELECT id, config->>'name' AS name, config->>'description' AS description, config->>'price' AS price
-         FROM paygate_operations WHERE status = 'published' ORDER BY updated_at DESC LIMIT 100`,
-      );
-      res.json(rows.map(row => ({ ...row, network: "base-sepolia", isActive: true, url: origin + "/x402/tools/" + row.id })));
-    } catch (error) {
-      next(error);
+      if (!await takeRequestSlot(db, "inspect:" + req.ip, 5) || !await takeRequestSlot(db, "inspect:total", 60, 86400)) {
+        return res.status(429).json({ error: "Inspection limit reached. Try again later." });
+      }
+      const result = await runtime.upstream.inspect(input.data.url);
+      return res.json(inspectTerms(result.status, result.data));
+    } catch (err) {
+      return res.status(err instanceof Problem ? err.status : 502).json({ error: err instanceof Problem
+        ? err.message : "The endpoint did not return readable public metadata." });
     }
   });
 

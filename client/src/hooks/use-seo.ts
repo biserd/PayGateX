@@ -68,7 +68,7 @@ export function useSEO({ title, description, path = '', ogImage, keywords, struc
     
     // Handle structured data (JSON-LD)
     if (structuredData) {
-      let structuredScript = document.querySelector('script[data-structure="page-schema"]');
+      let structuredScript = document.querySelector<HTMLScriptElement>('script[data-structure="page-schema"]');
       if (structuredScript) {
         structuredScript.innerHTML = JSON.stringify(structuredData);
       } else {

@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { Breaker, enforce, paymentPolicy } from "./policy";
 import { z } from "zod";
 import type { PaymentPayload, PaymentRequired, ResourceInfo, SettleResponse } from "@x402/core/types";
 import { asset, challenge, network, randomIdPattern, requirements, same, type Payments } from "./payment";
@@ -13,7 +14,7 @@ const authSchema = z.object({
 }).strict();
 const payloadSchema = z.object({
   x402Version: z.literal(2), resource: z.object({ url: z.string().max(2048) }).passthrough(),
-  accepted: z.record(z.unknown()), payload: z.object({
+  accepted: z.record(z.string(), z.unknown()), payload: z.object({
     signature: z.string().regex(/^0x[0-9a-fA-F]{130}$/), authorization: authSchema,
   }).strict(),
 }).passthrough();
@@ -21,8 +22,9 @@ const accessPattern = /^[0-9a-f]{48}$/;
 const accessHash = (access: string) => createHash("sha256").update(access).digest("hex");
 
 export class Purchases {
+  private breaker = new Breaker();
   constructor(private store: PaygateStore, private payments: Payments, private upstream: Upstream,
-    private secrets: ReturnType<typeof credentials>, private origin: string) {}
+    private secrets: ReturnType<typeof credentials>, private origin: string, private policy = paymentPolicy()) {}
 
   private resultUrl(id: string, access: string) { return this.origin + "/x402/purchases/" + id + "/" + access; }
 
@@ -32,10 +34,12 @@ export class Purchases {
     if (!p || !timingSafeEqual(Buffer.from(p.recovery_hash, "hex"), Buffer.from(accessHash(access), "hex"))) {
       throw new Problem(404, "Purchase not found");
     }
-    return p;
+    if (Date.now() >= new Date(p.created_at).getTime() + 30 * 86400000) throw new Problem(410, "Purchase access expired");
+    return { ...p, resource: { ...p.resource, url: this.resultUrl(id, access) } };
   }
 
   async quote(op: Operation, input: unknown) {
+    enforce(this.policy, { seller: op.org_id, operation: op.id, terms: requirements(op.config) });
     const id = randomUUID();
     const access = randomBytes(24).toString("hex");
     const args = validateInput(op.config, input);
@@ -49,10 +53,11 @@ export class Purchases {
     // The v2 SDK copies resource.url into the signed retry envelope. This
     // per-call result URL carries the unguessable purchase ID across transports.
     const resource: ResourceInfo = {
-      url: this.resultUrl(id, access), description: op.config.description, mimeType: "application/json",
+      url: this.origin + "/x402/tools/" + op.id, description: op.config.description, mimeType: "application/json",
     };
     const p = await this.store.quote(op, id, accessHash(access), args, resource, requirements(op.config));
     if (!p) throw new Problem(409, "The operation changed; request a new quote");
+    p.resource.url = this.resultUrl(id, access);
     return { purchase: p, required: challenge(p) };
   }
 
@@ -80,6 +85,11 @@ export class Purchases {
     if (!op || op.status !== "published" || op.revision !== p.operation_revision || new Date(p.expires_at).getTime() <= Date.now()) {
       throw new Problem(409, "Quote expired or changed; request a new quote");
     }
+    enforce(this.policy, { seller: op.org_id, operation: op.id, terms: p.requirement });
+    const now = Math.floor(Date.now() / 1000);
+    if (Number(a.validAfter) >= now || Number(a.validBefore) <= now || Number(a.validBefore) > now + p.requirement.maxTimeoutSeconds + 5) {
+      throw new Problem(409, "Authorization is expired or outside the permitted time window");
+    }
     const existing = await this.store.authorizationExists(key);
     if (existing) {
       if (existing.id === id) return this.recover((await this.store.purchase(id))!);
@@ -87,10 +97,11 @@ export class Purchases {
     }
     // Normalize to exactly the validated v2 envelope before sending it to the
     // facilitator. This MVP does not pass client-declared extensions through.
-    const payload: PaymentPayload = { x402Version: 2, resource: p.resource, accepted: p.requirement, payload: raw.payload };
+    const payload: PaymentPayload = { x402Version: 2, resource: { ...p.resource, url: this.origin + "/x402/tools/" + operationId }, accepted: p.requirement, payload: raw.payload };
+    this.breaker.check();
     let verified;
     try { verified = await this.payments.verify(payload, p.requirement); }
-    catch { throw new Problem(503, "Payment verification unavailable; no payment was taken"); }
+    catch { this.breaker.failure(); throw new Problem(503, "Verification unavailable. Check the original purchase before retrying."); }
     if (!verified.isValid || verified.payer?.toLowerCase() !== a.from.toLowerCase()) {
       // A parallel request may have settled while the facilitator was checking
       // this signature. Return its state instead of asking the buyer to repay.
@@ -99,7 +110,7 @@ export class Purchases {
       if (latest.state !== "quoted") throw new Problem(409, "Purchase already has a payment attempt");
       return { purchase: p, required: { ...challenge(p), error: "Payment authorization rejected" } };
     }
-    const claimed = await this.store.claim(p, op, key, a);
+    const claimed = await this.store.claim(p, op, key, a, this.policy);
     if (!claimed) {
       const latest = await this.store.purchase(id);
       if (latest?.authorization_key === key) return this.recover(latest);
@@ -109,8 +120,10 @@ export class Purchases {
     try { settlement = await this.payments.settle(payload, p.requirement); }
     catch { /* A transport error can occur after broadcast. */ }
     if (!settlement || !this.confirmed(claimed, settlement)) {
+      this.breaker.failure();
       return { purchase: await this.store.transition(claimed, "payment_unknown") ?? (await this.store.purchase(id))! };
     }
+    this.breaker.reset();
     const paid = await this.store.transition(claimed, "paid", { settlement });
     return this.recover(paid ?? (await this.store.purchase(id))!);
   }
@@ -175,15 +188,17 @@ export class Purchases {
     return { purchase: p };
   }
 
-  view(p: Purchase) {
+  view(p: Purchase, recoveryUrl = p.resource.url) {
     return {
-      purchaseId: p.id, recoveryUrl: p.resource.url, state: p.state,
+      purchaseId: p.id, recoveryUrl, state: p.state, environment: this.policy.environment,
+      network: p.requirement.network, asset: p.requirement.asset,
+      recoveryExpiresAt: new Date(new Date(p.created_at).getTime() + 30 * 86400000).toISOString(),
       ...(p.state === "succeeded" ? { result: p.result } : {}),
       upstreamStatus: p.upstream_status,
       receipt: p.settlement ? {
         purchaseId: p.id, amount: p.requirement.amount, price: p.snapshot.price,
         currency: "USDC", asset: p.requirement.asset, payTo: p.requirement.payTo,
-        ...p.settlement,
+        ...p.settlement, environment: this.policy.environment,
       } : null,
     };
   }

@@ -1,0 +1,51 @@
+{
+  "environment": "testnet",
+  "approval": "fixture-only",
+  "config": {
+    "name": "aihackr_links",
+    "description": "Discover up to five links on the AIHackr fixture.",
+    "url": "https://aihackr.com/v2/map",
+    "method": "POST",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "enum": [
+            "https://fixtures.aihackr.com/"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        }
+      },
+      "required": [
+        "url",
+        "limit"
+      ],
+      "additionalProperties": false
+    },
+    "mappings": [
+      {
+        "input": "url",
+        "name": "url",
+        "in": "body"
+      },
+      {
+        "input": "limit",
+        "name": "limit",
+        "in": "body"
+      }
+    ],
+    "price": "0.02",
+    "category": "Data"
+  },
+  "input": {
+    "url": "https://fixtures.aihackr.com/",
+    "limit": 3
+  },
+  "payoutEnv": "PAYGATE_PAYOUT",
+  "bearerEnv": "AIHACKR_API_KEY"
+}
