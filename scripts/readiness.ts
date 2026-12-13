@@ -117,11 +117,12 @@ assert.equal(Object.values(dashboard(sets,{[op]:costs}))[0][0].platformContribut
 assert.equal(Object.values(dashboard(sets))[0][0].costUSD,"unknown");
 assert.throws(()=>dashboard(sets,{[op]:{...costs,monitoring:undefined}}));
 assert(!JSON.stringify(dashboard(sets)).includes('"operation_id"'));
+const probes: Request[] = [];
 const env = {
   PAYGATE_PUBLIC_URL:"https://paygate402.com",
   WEB: { fetch: async (request:Request) => new Response(request.url.endsWith("/sitemap.xml") ? "<urlset></urlset>" : '<head></head><div data-prerendered><div id="directory-loading">Wait</div></div>') },
   APP: { getByName: () => ({fetch:async (request:Request) => {
-    assert.equal(request.method,"GET");
+    probes.push(request);
     return Response.json({name:config.name,price:config.price,x402Version:2,payment:terms,inputSchema:config.inputSchema});
   }}) },
   DB: { prepare: (sql:string) => {
@@ -138,6 +139,9 @@ const env = {
 };
 await db.query("UPDATE paygate_purchases SET state='fulfilling',updated_at=datetime('now','-10 minutes') WHERE id='next'");
 await monitor(env);
+assert.deepEqual(probes.map(r=>[r.method,r.url,r.redirect]),[
+  ["GET",env.PAYGATE_PUBLIC_URL+"/x402/tools/"+op,"manual"],
+]);
 assert.equal((await store.purchase("next"))?.state,"upstream_unknown");
 assert.equal((await store.purchase("first"))?.state,"payment_unknown");
 const page = (path:string, bindings:unknown=env) => catalogResponse(new Request(env.PAYGATE_PUBLIC_URL+path),bindings);
@@ -151,6 +155,19 @@ assert.equal(selectServices(entries,{environment:"mainnet"}).length,0);
 assert.equal(selectServices(entries,{max:"0.01"}).length,0);
 const detail = await (await page("/services/"+op)).text();
 assert(detail.includes("Sample result") && !detail.includes(config.url));
+let redirects = 0;
+await monitor({...env,APP:{getByName:()=>({fetch:async()=>{
+  redirects++;
+  return Response.redirect("https://example.invalid/");
+}})}});
+assert.equal(redirects,1);
+assert.equal((await (await page("/api/public/directory")).json())[0].outcome,"unavailable");
+assert.equal((await page("/services/"+op)).headers.get("X-Robots-Tag"),"noindex");
+assert(!(await (await page("/sitemap.xml")).text()).includes("/services/"+op));
+await monitor(env);
+assert.equal((await page("/services/"+op)).headers.get("X-Robots-Tag"),null);
+assert((await (await page("/sitemap.xml")).text()).includes("/services/"+op));
+console.log("PASS metadata GET rejects redirects and restores demo eligibility after recovery");
 const time = String(Math.floor(Date.now()/1000));
 const mac = signature("key",time,"body");
 assert(validWebhook("key",time,"body",mac));

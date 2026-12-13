@@ -98,6 +98,9 @@ async function checkSitemap() {
     if (actual.includes(siteOrigin + demoPath)) {
       expected.add(siteOrigin + demoPath);
       await checkIndexable(demoPath);
+    } else {
+      // A pause, failed metadata probe or stale check can legitimately remove the sample.
+      console.warn("::warning::Forecast demo absent from sitemap. Check publication and metadata health at " + siteOrigin + demoPath);
     }
     for (const entry of actual) check(expected.has(entry), url, "unexpected URL " + entry);
   });
@@ -167,6 +170,18 @@ function checkUniqueMetadata() {
   }
 }
 
+function checkReachability() {
+  // A self-link or a cycle between isolated pages is not a route from the homepage.
+  const reachable = new Set([siteOrigin + "/"]);
+  for (const source of reachable) {
+    const path = new URL(source).pathname;
+    for (const [target, sources] of links) {
+      if (pages.has(target) && sources.has(path)) reachable.add(target);
+    }
+  }
+  for (const url of pages.keys()) check(reachable.has(url), url, "no HTML link path from homepage");
+}
+
 async function checkLink(url, sources) {
   if (pages.has(url)) return;
   await inspect(url, async response => {
@@ -191,6 +206,7 @@ await Promise.all([checkRobots(), checkSitemap(), ...[...indexablePages].map(che
 ]);
 
 checkUniqueMetadata();
+checkReachability();
 const entries = [...links.entries()];
 for (let start = 0; start < entries.length; start += 8) {
   await Promise.all(entries.slice(start, start + 8).map(([url, sources]) => checkLink(url, sources)));

@@ -63,8 +63,10 @@ export async function monitor(env) {
     const started = Date.now();
     let outcome = "unavailable";
     try {
+      // The pinned Workers runtime rejects redirect: "error" before dispatch.
+      // Never follow redirects. Only a successful response can pass validation.
       const inspect = () => env.APP.getByName("production").fetch(new Request(env.PAYGATE_PUBLIC_URL + "/x402/tools/" + row.id,
-        { signal: AbortSignal.timeout(8000), redirect: "error" }));
+        { signal: AbortSignal.timeout(8000), redirect: "manual" }));
       let response = await inspect();
       // A sleeping container can return a transient 503 during initialization.
       for (let retry = 0; response.status === 503 && retry < 2; retry++) {
@@ -82,7 +84,7 @@ export async function monitor(env) {
           && data.payment.payTo?.toLowerCase() === row.recipient.toLowerCase()
           && JSON.stringify(data.inputSchema) === JSON.stringify(JSON.parse(row.schema))
           && data.payment.amount === String(amount) && data.price === row.price ? "reachable" : "mismatch";
-      }
+      } else await response.body?.cancel();
     } catch { /* record unavailability without logging the request */ }
     await env.DB.prepare(`INSERT OR REPLACE INTO paygate_health(operation_id,revision,checked_at,latency_ms,outcome)
       VALUES(?,?,?,?,?)`).bind(row.id,row.revision,new Date().toISOString(),Date.now()-started,outcome).run();
