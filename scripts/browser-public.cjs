@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const { chromium } = require("node:module").createRequire(require("node:path").resolve("dist/browser/package.json"))("playwright-core");
 const path = require("node:path");
 const root = path.resolve(__dirname,"../dist/public");
+const nextSteps = require("../client/src/docs/next-steps.json");
 (async () => {
   const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe",headless:true});
   try {
@@ -56,6 +57,16 @@ const root = path.resolve(__dirname,"../dist/public");
         }
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), p+" overflow "+size);
         console.log("PASS",size,p);
+      }
+      for (const [path,step] of Object.entries(nextSteps)) {
+        await page.goto("http://localhost"+path,{waitUntil:"load",timeout:45000});
+        const link=page.getByRole("navigation",{name:"Next step"}).getByRole("link",{name:step.label});
+        assert.equal(await link.getAttribute("href"),step.href);
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),path+" overflow "+size);
+        await link.press("Enter");
+        await page.waitForURL("http://localhost"+step.href);
+        await page.locator("h1").waitFor();
+        console.log("PASS",size,path,"to",step.href);
       }
     }
     assert.equal(errors.length,0,errors.join("\n"));

@@ -6,15 +6,22 @@ Production runs at `https://paygate402.com`. The Worker serves the site, forward
 
 ## Automatic web releases
 
-The daily growth job uses an authenticated local checkout on main with Node 24, npm, Wrangler 4.162.0 and Chrome. Install the browser runner once with `npm install --prefix dist/browser --no-save playwright-core@1.65.0` and set CHROME_PATH if needed. PAYGATE_WRANGLER_CLI can point to the pinned Wrangler JavaScript entry point. The job commits only its own reviewed product changes. Private reports and other work in progress stay local.
+The [web workflow](../.github/workflows/paygate-web.yml) runs on eligible pushes to main, manual dispatch and calls from the daily SEO workflow. GitHub-hosted Linux runners use Node 24, npm, Wrangler 4.162.0 and Chrome. The test job has no Cloudflare access. It uploads just the public assets and their verification record for one day. The separate deployment job uses the main-only GitHub environment `paygate402-web`, its `CLOUDFLARE_ACCOUNT_ID` variable and its `CLOUDFLARE_API_TOKEN` secret with Individual Workers Editor access to paygate402. Routine deployments omit the existing custom domains and preserve the API container.
+
+For local rehearsal, install the browser runner with `npm install --prefix dist/browser --no-save playwright-core@1.65.0` and set CHROME_PATH if needed. PAYGATE_WRANGLER_CLI can point to the pinned Wrangler JavaScript entry point. Push only from a checked main checkout. GitHub runs deployment after the push.
 
 ```sh
 node scripts/release-web.mjs check
 git push origin HEAD:main
-node scripts/release-web.mjs deploy
 ```
 
-Stop on the first failure. Checks cover types, readiness, the D1 sandbox, web build, local crawl, public and seller browsers and a dry run. The deploy step requires the same main revision on GitHub, a clean checkout, a recent passing check and identical assets. It checks the paths changed since the running Worker, skips duplicate uploads and preserves the container. It verifies the active commit, D1 health, Dashboard bundle, forecast and live crawl. Keep the previous Worker version for rollback. If a release causes a regression, confirm that the failed version is still the only active one before rolling back to that previous version and repeating the live checks.
+Stop on the first failure. Checks cover types, readiness, the D1 sandbox, web build, local crawl, public and seller browsers and a dry run. Deployment requires the same main revision on GitHub, a clean checkout, a recent passing check and identical assets. It checks the paths changed since the running Worker and skips duplicate uploads. It verifies the active commit, D1 health, Dashboard bundle, forecast, guide links and live crawl. Repeated verification failure restores the previous version only if the failed rollout still serves all traffic. Inspect failures in Actions before retrying. A manual run of the web workflow can reconcile an interrupted release.
+
+## Hosted growth campaign
+
+The [daily workflow](../.github/workflows/paygate-production-seo.yml) checks live pages, reachability, the testnet sample and SDK examples. It selects at most one missing guide link per New York calendar day from the reviewed destinations in [growth-cycle.mjs](../scripts/growth-cycle.mjs). It rechecks the gap against production, tests the proposed JSON change before pushing, and calls deployment directly. The job makes no commit if no eligible link remains. Add new reviewed destinations when new guides or tools ship. No scraped text, generated product claims, customer records or private reports are published. Use the web workflow for a release without the daily planner.
+
+The independent [Cloudflare reporting Worker](../deploy/growth/worker.js) runs at 14:47 UTC without a public route. Its D1 queries return aggregate counts only. Private KV keys include `latest`, `daily/YYYY-MM-DD`, `weekly/YYYY-MM-DD`, `monthly/YYYY-MM-DD`, the primary keyword seed and bounded source hashes. The weekly monitor checks up to three public sources. Monthly coverage compares live sitemap paths to the keyword map. A testnet delivery does not establish an independent repeat buyer. The optional Worker secret `GOOGLE_READONLY_ACCOUNT` takes service account JSON with read-only access to the PayGate402 Search Console property and GA4 property. Missing integrations are reported as unknown. Never upload personal browser credentials. Changes to this separate Worker use `npx wrangler@4.162.0 deploy --keep-vars --config deploy/growth/wrangler.jsonc`. Check reports with `npx wrangler@4.162.0 kv key get latest --remote --text --binding REPORTS --config deploy/growth/wrangler.jsonc`.
 
 ## Container and database releases
 
@@ -46,7 +53,7 @@ Run `npm run test:paygate:d1` with Node.js 22 to exercise the production API and
 
 The production deploy command runs `npm run check:seo` after Wrangler succeeds. The check uses public HTTP requests and needs Node.js 22. It compares the live sitemap to the release route list and checks Googlebot access, indexability, canonical URLs, rendered headings, unique page metadata, internal links, the `www` redirect, and `noindex` on sign-in, Dashboard, and missing pages.
 
-After a Cloudflare dashboard or direct Wrangler release, run `npm run check:seo` from the deployed revision, or run **PayGate402 production SEO checks** in GitHub Actions on that ref. The same workflow runs daily at 11:23 UTC. A check failure returns a nonzero exit code after the release and identifies the affected URLs. Resolve the finding and rerun the check. Use [Search Console URL Inspection](https://search.google.com/search-console?resource_id=sc-domain%3Apaygate402.com) for Google's crawl and index status.
+After a Cloudflare dashboard or direct Wrangler release, run `npm run check:seo` from the deployed revision. **PayGate402 production SEO checks** runs daily at 08:20 America/New_York. Manual dispatch also runs the improvement planner. A failed crawl identifies the affected URLs and blocks proposed changes. Use [Search Console URL Inspection](https://search.google.com/search-console?resource_id=sc-domain%3Apaygate402.com) for Google's crawl and index status.
 
 The checks call no paid APIs. Backlink research runs on demand. Log each DataForSEO task's cost under the PayGate402 project and keep the project below $5 per calendar month. Limit returned rows before each request and count the maximum quoted cost against the remaining budget.
 

@@ -3,7 +3,8 @@ name: PayGate402 production SEO checks
 on:
   workflow_dispatch:
   schedule:
-    - cron: '23 11 * * *'
+    - cron: '20 8 * * *'
+      timezone: 'America/New_York'
 
 concurrency:
   group: paygate402-production-seo
@@ -14,12 +15,34 @@ permissions:
 
 jobs:
   check:
+    if: github.repository == 'biserd/PayGateX' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      suggestion: ${{ steps.plan.outputs.suggestion }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
+          package-manager-cache: false
       - name: Check live sitemap, metadata, and internal links
         run: npm run check:seo
+      - name: Verify live guides and identify one missing next step
+        id: plan
+        run: |
+          node scripts/growth-cycle.mjs verify
+          node scripts/growth-cycle.mjs plan
+
+  improve:
+    needs: check
+    if: needs.check.outputs.suggestion != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/paygate-web.yml
+    with:
+      suggestion: ${{ needs.check.outputs.suggestion }}

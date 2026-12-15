@@ -3,14 +3,33 @@ import assert from "node:assert/strict";
 import { execFileSync, execSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { publicDemo } from "../shared/public-demo.ts";
 
 const mode = process.argv[2];
 assert(["check", "deploy"].includes(mode), "Usage: node scripts/release-web.mjs check|deploy");
 assert(Number(process.versions.node.split(".")[0]) >= 24, "Use Node 24 or newer");
-const config = "deploy/cloudflare/wrangler.production.jsonc";
+// Existing custom domains belong to the infrastructure deployment. A web
+// release can use a single-Worker editor token without access to the DNS zone.
+const source = "deploy/cloudflare/wrangler.production.jsonc";
+const config = "dist/private/web-deploy.json";
+function webConfig() {
+  const value = JSON.parse(readFileSync(source,"utf8"));
+  const absolute = path => resolve(dirname(source),path);
+  assert.equal(value.name,"paygate402");
+  assert.equal(value.workers_dev,false);
+  delete value.routes;
+  value.main=absolute(value.main);
+  value.assets.directory=absolute(value.assets.directory);
+  for (const db of value.d1_databases) db.migrations_dir=absolute(db.migrations_dir);
+  for (const c of value.containers) {
+    c.image=absolute(c.image);
+    c.image_build_context=absolute(c.image_build_context);
+  }
+  mkdirSync(dirname(config),{recursive:true});
+  writeFileSync(config,JSON.stringify(value));
+}
 const stamp = "dist/private/web-release.json";
 const origin = "https://paygate402.com";
 const git = (...args) => execFileSync("git", args, {encoding:"utf8"}).trim();
@@ -84,9 +103,11 @@ async function verify() {
   }
   console.log("Verified production D1 health, private Dashboard, exact assets and forecast sitemap entry");
   run("npm run check:seo");
+  run("node scripts/growth-cycle.mjs verify");
 }
 
 clean();
+webConfig();
 if (mode === "check") {
   for (const task of ["check:paygate","test:readiness","test:paygate:d1","build:web","check:seo:local"]) {
     run("npm run "+task);
@@ -114,13 +135,7 @@ if (mode === "check") {
   if (head === previous.commit) {
     await verify();
   } else {
-    // A failure updating triggers can happen after Cloudflare has already shifted traffic.
-    try {
-      wrangler([...deploy, "--message", head]);
-    } catch (error) {
-      if (current().commit !== head) throw error;
-      console.warn("::warning::Worker is live. Check trigger configuration separately.");
-    }
+    wrangler([...deploy, "--message", head]);
     const active = current();
     assert.equal(active.commit, head, "Check Cloudflare rollout");
     try {

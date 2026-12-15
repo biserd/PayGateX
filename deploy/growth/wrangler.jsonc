@@ -1,0 +1,18 @@
+{
+  "name": "paygate402-growth",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-13",
+  "workers_dev": false,
+  "preview_urls": false,
+  "limits": { "cpu_ms": 2000 },
+  "triggers": { "crons": ["47 14 * * *"] },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "paygate402-production",
+    "database_id": "967faa0a-a1a7-4ca6-b6cd-e7756c108eb5"
+  }],
+  "kv_namespaces": [{
+    "binding": "REPORTS",
+    "id": "86649cd19ba742bbbac3c43e44aa68c7"
+  }]
+}

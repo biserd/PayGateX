@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Footer } from "@/components/Footer";
 import { docsData } from "@/docs/docsData";
+import nextSteps from "@/docs/next-steps.json";
 import { DocsSidebar } from "@/components/DocsSidebar";
 import { useSEO } from "@/hooks/use-seo";
 
@@ -245,6 +246,7 @@ export default function DocsPage() {
   }
 
   const { section, page } = result;
+  const next = (nextSteps as Record<string, { href: string; label: string }>)[seoPath];
 
   // Show specific documentation page
   return (
@@ -286,17 +288,11 @@ export default function DocsPage() {
           {typeof page.content === "string" ? <MarkdownContent content={page.content} /> : page.content}
         </div>
 
-        {/* Footer Navigation */}
-        <div className="mt-16 pt-8 border-t border-gray-200">
-          <div className="flex justify-between">
-            <div>
-              {/* Previous page logic would go here */}
-            </div>
-            <div>
-              {/* Next page logic would go here */}
-            </div>
-          </div>
-        </div>
+        {next && <nav aria-label="Next step" className="mt-8 border-t border-gray-200 pt-5">
+          <a data-growth-link href={next.href} className="inline-flex min-h-11 items-center gap-2 rounded text-base font-semibold text-blue-700 underline underline-offset-4 hover:text-blue-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4">
+            {next.label}<span aria-hidden="true">→</span>
+          </a>
+        </nav>}
       </div>
     </LayoutWrapper>
   );
