@@ -1,8 +1,22 @@
 # Deploy PayGate402 on Cloudflare
 
-This configuration is for the Base Sepolia service only. Require release authorization before a deployment. Use local storage and a dry run for rehearsal.
+This configuration is for the Base Sepolia service only. Routine web improvements ship automatically after the checks below. Use the separate container and database procedure for backend changes.
 
 Production runs at `https://paygate402.com`. The Worker serves the site, forwards API requests to a Cloudflare Container, and gives the container private access to Cloudflare D1 and Email Sending. D1 stores seller accounts and sessions, API keys, encrypted upstream credentials, operation revisions, purchase results, and receipts. The API container can restart without losing these records.
+
+## Automatic web releases
+
+The daily growth job uses an authenticated local checkout on main with Node 24, npm, Wrangler 4.162.0 and Chrome. Install the browser runner once with `npm install --prefix dist/browser --no-save playwright-core@1.65.0` and set CHROME_PATH if needed. PAYGATE_WRANGLER_CLI can point to the pinned Wrangler JavaScript entry point. The job commits only its own reviewed product changes. Private reports and other work in progress stay local.
+
+```sh
+node scripts/release-web.mjs check
+git push origin HEAD:main
+node scripts/release-web.mjs deploy
+```
+
+Stop on the first failure. Checks cover types, readiness, the D1 sandbox, web build, local crawl, public and seller browsers and a dry run. The deploy step requires the same main revision on GitHub, a clean checkout, a recent passing check and identical assets. It checks the paths changed since the running Worker, skips duplicate uploads and preserves the container. It verifies the active commit, D1 health, Dashboard bundle, forecast and live crawl. Keep the previous Worker version for rollback. If a release causes a regression, confirm that the failed version is still the only active one before rolling back to that previous version and repeating the live checks.
+
+## Container and database releases
 
 1. Confirm Cloudflare marks the zone **Active**. In **Email Service → Email Sending**, onboard `auth.paygate402.com` for `signin@auth.paygate402.com`. Set `PAYGATE_SUPPORT_EMAIL` to the address that should receive contact form submissions.
 2. Ensure `d1_databases[0]` in `deploy/cloudflare/wrangler.production.jsonc` points to the intended PayGate402 database. For a fresh database apply migrations before deploying. For an existing database, record the restore bookmark and image digest, check for duplicate network and transaction pairs, then suspend new purchases and drain all writers. Set PAYGATE_MAINTENANCE=1 at the edge while installing the API reader that reconstructs private URLs before applying 0003. Clear maintenance after successfully validating the database and container. Keep the directory and seller API in maintenance during this transition. Apply 0003 and 0004 before exposing the new Worker or starting its scheduled checks. Verify old links, subscription flags, limits and recovery. An older image is incompatible with scrubbed purchases. Preserve a known good compatible image for rollback. Do not use an all-at-once deployment on an existing database without rehearsing this order.

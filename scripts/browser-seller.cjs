@@ -44,13 +44,43 @@ const until=async (r,n=1100)=>{while(n--){if(child.exitCode!==null)throw Error("
     await page.getByLabel(/Payout wallet/).fill(wallet);
     await page.getByLabel(/Price per call/).fill("0.02");
     await button("Save draft").click();
-    await page.getByLabel(/Sample arguments/).fill(JSON.stringify({city:"Boston",days:2}));
+    const sample=page.getByLabel(/Sample arguments/);
+    await sample.waitFor();
+    const id=await options.inputValue();
+    assert(id);
+    const mutations=[];
+    page.on("request",r=>{
+      if(r.method()==="POST" && r.url().startsWith(origin+"/api/seller/v1/operations/")) mutations.push(new URL(r.url()).pathname);
+    });
+    await page.reload();
+    await button("Review sandbox inputs for browser_forecast").press("Enter");
+    await sample.waitFor();
+    assert.equal(await options.inputValue(),id);
+    assert.deepEqual(JSON.parse(await sample.inputValue()),{city:"Boston",days:1});
+    for(const [input,message] of [['{',/JSON syntax/],['[]',/JSON object/],['{"city":"Boston"}',/required field days/],
+      ['{}',/required fields city, days/],['{"city":"Boston","days":2,"extra":true}',/Remove fields/]]){
+      await sample.fill(input);
+      await button("Run sandbox call").click();
+      await page.getByRole("alert").filter({hasText:message}).waitFor();
+      assert.equal(await sample.getAttribute("aria-invalid"),"true");
+      assert(await sample.evaluate(el=>el===document.activeElement));
+    }
+    assert.deepEqual(mutations,[]);
+    console.log("PASS saved draft recovery and five input errors without a test request");
+    await sample.fill(JSON.stringify({city:"Boston",days:2}));
     await button("Run sandbox call").click();
+    await page.getByText("Sandbox passed · HTTP 200").waitFor();
     await button("Continue to publish").click();
+    await button("Publish tool").waitFor();
+    await page.reload();
+    await button("Review publication for browser_forecast").click();
+    await button("Publish tool").waitFor();
+    assert.equal(await options.inputValue(),id);
+    assert.deepEqual(mutations,["/api/seller/v1/operations/"+id+"/test"]);
+    console.log("PASS one successful test and publication review after reload without automatic publication");
     await button("Publish tool").click();
     await button("Pause tool").waitFor();
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"mobile overflow");
-    const id = await options.inputValue();
     const detail = await page.request.get(origin+"/services/"+id);
     assert.equal(detail.status(),200);
     assert(!(await detail.text()).includes(endpoint));

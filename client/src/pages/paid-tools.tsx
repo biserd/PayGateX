@@ -1,11 +1,11 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SellerLayout } from "@/components/seller-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { parseSpec, report } from "@shared/operation-preview";
+import { object, parseSpec, report } from "@shared/operation-preview";
 import { sandboxArguments } from "@/lib/test-arguments";
 import type { Activity, OperationInput, SellerOperation, UpstreamAuth } from "@shared/paygate";
 
@@ -17,6 +17,22 @@ const empty: OperationInput = {
   mappings: [], price: "0.01", payTo: "",
 };
 const selectClass = "w-full rounded-md border bg-white p-2 text-sm";
+type SandboxResult = { ok: boolean; upstreamStatus: number; result?: unknown };
+
+// Keep the server authoritative for the full schema. Catch common editing
+// mistakes before asking for permission to send a real upstream request.
+function readSample(text: string, schema: OperationInput["inputSchema"]) {
+  let input: unknown;
+  try { input = JSON.parse(text); }
+  catch { return { error: "Check the JSON syntax. Use double quotes and remove trailing commas." }; }
+  if (!object(input)) return { error: "Enter a JSON object enclosed in braces." };
+  const missing = schema.required?.filter(name => !Object.hasOwn(input, name));
+  if (missing?.length) return { error: `Add the required ${missing.length === 1 ? "field" : "fields"} ${missing.join(", ")}.` };
+  if (Object.keys(input).some(name => !Object.hasOwn(schema.properties, name))) {
+    return { error: "Remove fields that are missing from the saved input schema." };
+  }
+  return { input };
+}
 async function send<T>(method: string, path: string, body: unknown): Promise<T> {
   const response = await fetch(path, {
     method, credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -50,7 +66,11 @@ export default function PaidTools() {
   const [secret, setSecret] = useState("");
   const [header, setHeader] = useState("X-API-Key");
   const [sample, setSample] = useState("{}");
-  const [test, setTest] = useState<unknown>();
+  const [test, setTest] = useState<SandboxResult>();
+  const [sampleError, setSampleError] = useState("");
+  const sampleEditor = useRef<HTMLTextAreaElement>(null);
+  const operationPicker = useRef<HTMLSelectElement>(null);
+  const [choosing, setChoosing] = useState(true);
   const [openapi, setOpenapi] = useState(false);
   const [document, setDocument] = useState("");
   const preview = useMemo(() => {
@@ -63,6 +83,8 @@ export default function PaidTools() {
   const [step, setStep] = useState(1);
 
   const operations = useQuery<SellerOperation[]>({ queryKey: [api] });
+  const drafts = choosing ? operations.data?.filter(op => op.status === "draft") ?? [] : [];
+  const showDrafts = drafts.length > 0;
   const activity = useQuery<Activity>({
     queryKey: [`${api}/${selected?.id}/activity`], enabled: !!selected, refetchInterval: selected ? 5000 : false,
   });
@@ -79,6 +101,7 @@ export default function PaidTools() {
     setDraft(current => ({ ...current, [k]: v }));
   }
   function load(op?: SellerOperation) {
+    setChoosing(false);
     select(op);
     const d: OperationInput = op ? {
       name: op.name, category: op.category, description: op.description, url: op.url, method: op.method, inputSchema: op.inputSchema,
@@ -90,6 +113,7 @@ export default function PaidTools() {
     setSecret("");
     setAuthType(op?.hasAuth ? "keep" : "none");
     setSample(pretty(sandboxArguments(d.inputSchema)));
+    setSampleError("");
     setTest(undefined);
     setError("");
     setStep(op?.tested ? 3 : op ? 2 : 1);
@@ -118,11 +142,28 @@ export default function PaidTools() {
       setSecret("");
       setAuthType(op.hasAuth ? "keep" : "none");
       setTest(undefined);
+      setSampleError("");
       if (!selected || pretty(op.inputSchema) !== pretty(selected.inputSchema)) {
         setSample(pretty(sandboxArguments(op.inputSchema)));
       }
       await refresh(op);
+      setChoosing(false);
       setStep(2);
+    });
+  }
+  function runSandbox(op: SellerOperation) {
+    const parsed = readSample(sample, op.inputSchema);
+    if (!parsed.input) {
+      setSampleError(parsed.error);
+      sampleEditor.current?.focus();
+      return;
+    }
+    if (op.method !== "GET" && !window.confirm("Send this real " + op.method + " request to your upstream?")) return;
+    return act(async () => {
+      setTest(undefined);
+      const result = await send<SandboxResult>("POST", `${api}/${op.id}/test`, { revision: op.revision, input: parsed.input });
+      setTest(result);
+      if (result.ok) await refresh({ ...op, tested: true });
     });
   }
   function control(action: "publish" | "pause" | "price") {
@@ -141,25 +182,54 @@ export default function PaidTools() {
   return <SellerLayout>
     <div className="space-y-5">
       <div>
-        <h1 className="text-3xl font-semibold tracking-tight" data-testid="page-title">Paid tools</h1>
-        <p className="mt-2 text-slate-600">Publish the API you already run as a paid HTTP endpoint and MCP tool.</p>
-        <a href="/docs/seller/dashboard" className="mt-2 inline-block text-sm font-medium text-blue-700 underline underline-offset-4">Dashboard setup guide</a>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-3xl font-semibold tracking-tight" data-testid="page-title">Paid tools</h1>
+          <a href="/docs/seller/dashboard" className="text-sm font-medium text-blue-700 underline underline-offset-4">Dashboard setup guide</a>
+        </div>
+        {!selected && !showDrafts && <p className="mt-2 text-slate-600">Publish the API you already run as a paid HTTP endpoint and MCP tool.</p>}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <select aria-label="Select an operation" className={selectClass + " max-w-sm"} value={selected?.id ?? ""}
-          disabled={busy} onChange={e => load(operations.data?.find(op => op.id === e.target.value))}>
+        <select ref={operationPicker} aria-label="Select an operation" className={selectClass + " max-w-sm min-w-0"}
+          value={showDrafts ? "choose" : selected?.id ?? ""}
+          disabled={busy || operations.isLoading} onChange={e => load(operations.data?.find(op => op.id === e.target.value))}>
+          {showDrafts && <option value="choose" disabled>Select an operation</option>}
           <option value="">New operation</option>
           {operations.data?.map(op => <option key={op.id} value={op.id}>{op.name} · {op.status}</option>)}
         </select>
-        {operations.isError && <span role="alert" className="text-sm text-red-700">Could not load operations.</span>}
+        {operations.isError && <span role="alert" className="text-sm text-red-700">Could not load operations.{" "}
+          <button className="underline" disabled={busy || operations.isFetching} onClick={() => void operations.refetch()}>Try again</button>
+        </span>}
       </div>
+      {choosing && operations.isLoading ? <p role="status">Loading operations…</p> : showDrafts ? (
+        <section aria-labelledby="continue-draft" className="rounded-xl border bg-white px-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+            <h2 id="continue-draft" className="text-lg font-semibold">Continue a draft</h2>
+            <Button variant="outline" onClick={() => { load(); operationPicker.current?.focus(); }}>New operation</Button>
+          </div>
+          {drafts.slice(0, 3).map((op, index) => <div key={op.id} className="flex flex-wrap items-center justify-between gap-3 border-t py-4">
+            <div className="min-w-0">
+              <p className="break-all font-mono text-sm font-semibold">{op.name}</p>
+              <p className="mt-1 text-sm text-slate-600">{op.method} · {op.tested ? "Sandbox passed" : "Sandbox test needed"}</p>
+            </div>
+            <Button variant="outline" className={`h-11 w-full sm:w-auto ${index === 0
+              ? "border-blue-700 bg-blue-700 text-white hover:bg-blue-800 hover:text-white"
+              : "border-blue-200 text-blue-800 hover:bg-blue-50 hover:text-blue-900"}`}
+              onClick={() => { load(op); operationPicker.current?.focus(); }}>
+              {op.tested ? "Review publication" : "Review sandbox inputs"}<span className="sr-only"> for {op.name}</span>
+            </Button>
+          </div>)}
+          {drafts.length > 3 && <p className="border-t py-3 text-sm text-slate-600">Use the operation menu above to see all {drafts.length} drafts.</p>}
+        </section>
+      ) : <>
       <nav aria-label="Setup steps" className="flex flex-wrap gap-2">
         {[["Connect and price", 1], ["Run a sandbox call", 2], ["Publish and monitor", 3]].map(([label, n]) =>
-          <Button key={n} variant={step === n ? "default" : "outline"} disabled={busy || (n !== 1 && !selected)}
+          <Button key={n} aria-current={step === n ? "step" : undefined} variant="outline"
+            className={step === n ? "border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-50 hover:text-blue-800" : undefined}
+            disabled={busy || (n !== 1 && !selected)}
             onClick={() => setStep(Number(n))}>{n}. {label}</Button>)}
       </nav>
-      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-      {step === 1 && <Panel title="1. Connect and price your API">
+      {error && step !== 2 && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      {step === 1 && <div onChangeCapture={() => setChoosing(false)}><Panel title="1. Connect and price your API">
         <div className="flex gap-2">
           <Button variant={openapi ? "outline" : "secondary"} onClick={() => setOpenapi(false)}>Enter manually</Button>
           <Button variant={openapi ? "secondary" : "outline"} onClick={() => setOpenapi(true)}>Import OpenAPI</Button>
@@ -205,20 +275,34 @@ export default function PaidTools() {
         </div>
         <Button disabled={busy} onClick={() => void save()}>Save draft</Button>
         {selected?.status === "published" && <p className="text-sm text-slate-600">Saving a new configuration unpublishes this operation until the new configuration passes a sandbox call.</p>}
-      </Panel>}
+      </Panel></div>}
       {step === 2 && selected && <Panel title="2. Test the upstream">
-        <p className="text-sm text-slate-600">Review the suggested values and fill in any missing inputs. The sandbox sends a real request to your upstream without payment. Use test data for operations that change records.</p>
+        <p className="text-sm text-slate-600">Review the sample inputs. The sandbox sends a real request to your API without payment.</p>
         <p className="break-all font-mono text-sm">{selected.method} {selected.url}</p>
         {selected.method !== "GET" && <p role="alert" className="font-semibold text-amber-900">This request may change or delete upstream data. Use an isolated test endpoint.</p>}
-        <Field label="Sample arguments (JSON)"><Textarea className="font-mono" rows={6} value={sample} onChange={e => setSample(e.target.value)} /></Field>
-        <Button disabled={busy} onClick={() => void act(async () => {
-          if (selected.method !== "GET" && !window.confirm("Send this real " + selected.method + " request to your upstream?")) return;
-          const result = await send<{ ok: boolean }>("POST", `${api}/${selected.id}/test`, { revision: selected.revision, input: JSON.parse(sample) });
-          setTest(result);
-          if (result.ok) await refresh({ ...selected, tested: true });
-        })}>Run sandbox call</Button>
-        {selected.tested && <Button className="ml-2" variant="outline" onClick={() => setStep(3)}>Continue to publish</Button>}
-        {test !== undefined && <pre className="max-h-56 overflow-auto rounded-lg bg-slate-100 p-3 text-xs">{pretty(test)}</pre>}
+        <Field label="Sample arguments (JSON)"><Textarea ref={sampleEditor} className="font-mono" rows={5} value={sample}
+          readOnly={busy} spellCheck={false} aria-invalid={!!sampleError} aria-describedby={sampleError ? "sample-error" : undefined}
+          onChange={e => { setSample(e.target.value); setSampleError(""); setTest(undefined); }} /></Field>
+        {sampleError && <p id="sample-error" role="alert" className="break-words text-sm text-red-800">{sampleError}</p>}
+        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+        <details className="text-sm">
+          <summary className="cursor-pointer font-medium text-blue-700">View saved input schema</summary>
+          <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-slate-100 p-3 text-xs">{pretty(selected.inputSchema)}</pre>
+        </details>
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={busy} variant={selected.tested ? "outline" : "default"}
+            className={selected.tested ? "h-11" : "h-11 bg-blue-700 hover:bg-blue-800"} onClick={() => void runSandbox(selected)}>
+            {busy ? "Running sandbox call…" : "Run sandbox call"}
+          </Button>
+          {selected.tested && <Button disabled={busy} className="h-11 bg-blue-700 hover:bg-blue-800" onClick={() => setStep(3)}>Continue to publish</Button>}
+        </div>
+        {test && (test.ok ? <div className="space-y-2">
+          <p role="status" className="font-medium text-emerald-800">Sandbox passed · HTTP {test.upstreamStatus}</p>
+          <pre className="max-h-56 overflow-auto rounded-lg bg-slate-100 p-3 text-xs">{pretty(test.result)}</pre>
+        </div> : <p role="alert" className="text-sm text-red-800">
+          Your API returned HTTP {test.upstreamStatus}. {test.upstreamStatus === 401 || test.upstreamStatus === 403
+            ? "Check upstream authentication in step 1." : "Check the sample inputs and your upstream logs before retrying."}
+        </p>)}
       </Panel>}
       {step === 3 && selected && <>
         <Panel title="3. Publish and connect">
@@ -257,6 +341,7 @@ export default function PaidTools() {
             </div> : <p className="text-sm text-slate-600">Paid attempts will appear here.</p>}
           </>}
         </Panel>
+      </>}
       </>}
     </div>
   </SellerLayout>;
