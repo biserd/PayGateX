@@ -1,1 +1,6 @@
-{}
+{
+  "/docs/seller/dashboard": {
+    "href": "/tools/openapi-to-x402",
+    "label": "Check your OpenAPI operation before importing it"
+  }
+}
