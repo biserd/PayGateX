@@ -3,6 +3,12 @@ name: PayGate402 production image
 on:
   push:
     branches: [main, paygate402/production]
+    paths:
+      - 'server/**'
+      - 'shared/**'
+      - 'package*.json'
+      - 'deploy/cloudflare/Dockerfile.production'
+      - '.github/workflows/paygate-production-image.yml'
   workflow_dispatch:
 
 permissions:

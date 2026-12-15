@@ -104,16 +104,40 @@ if (mode === "check") {
   console.log("Previous Worker", previous.id, previous.commit);
   git("merge-base","--is-ancestor",previous.commit,head);
   const changes = git("diff","--name-only","--no-renames",previous.commit,head).split("\n").filter(Boolean);
-  const supported = /^(?:client\/|docs\/|scripts\/(?:browser-[\w-]+\.cjs|release-web\.mjs|check-[\w-]+seo\.mjs|prerender-public\.mjs)$|shared\/(?:public-pages|service-page)\.ts$|deploy\/cloudflare\/catalog\.js$)/;
+  const supported = /^(?:client\/|docs\/|scripts\/(?:browser-[\w-]+\.cjs|release-web\.mjs|growth-(cycle|signals)\.mjs|check-[\w-]+seo\.mjs|prerender-public\.mjs)$|shared\/(?:public-pages|service-page)\.ts$|deploy\/cloudflare\/catalog\.js$|deploy\/growth\/|\.github\/workflows\/paygate-(?:web|production-(?:image|seo))\.yml$)/;
   for (const path of changes) assert(supported.test(path), "Outside web release scope: "+path);
   const release = JSON.parse(readFileSync(stamp,"utf8"));
   assert.equal(release.head, head, "Run checks on this commit first");
   assert(Date.now() >= release.checked && Date.now()-release.checked < 3600000, "Repeat stale release checks");
   assert.equal(fingerprint(), release.assets, "Build changed since checks");
   clean();
-  if (head !== previous.commit) {
-    wrangler([...deploy, "--message", head]);
-    assert.equal(current().commit, head, "Check Cloudflare rollout");
+  if (head === previous.commit) {
+    await verify();
+  } else {
+    // A failure updating triggers can happen after Cloudflare has already shifted traffic.
+    try {
+      wrangler([...deploy, "--message", head]);
+    } catch (error) {
+      if (current().commit !== head) throw error;
+      console.warn("::warning::Worker is live. Check trigger configuration separately.");
+    }
+    const active = current();
+    assert.equal(active.commit, head, "Check Cloudflare rollout");
+    try {
+      await verify();
+    } catch (error) {
+      console.warn("Production verification failed. Retrying before rollback.");
+      await wait(10000);
+      try {
+        await verify();
+      } catch {
+        if (current().id === active.id) {
+          wrangler(["rollback", previous.id, "--yes", "--message", previous.commit]);
+          assert.equal(current().id, previous.id);
+          console.error("Restored previous Worker", previous.id);
+        }
+        throw error;
+      }
+    }
   }
-  await verify();
 }
