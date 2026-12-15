@@ -51,12 +51,23 @@ function alreadyChangedToday(){
   const date=ms=>new Date(ms).toLocaleDateString("en-US",{timeZone:"America/New_York"});
   return date(ts)===date(Date.now());
 }
-if(mode==="verify"){
+let reconcile=false;
+if(mode!=="apply"){
   for (const [path,{href}] of Object.entries(steps)) {
     const body=await article(path);
-    assert(body.includes("data-growth-link") && body.includes('href="'+href+'"'),"Missing next step on "+path);
+    const anchors=body.match(/<a\b[^>]*\bdata-growth-link\b[^>]*>/g)??[];
+    if(!anchors.some(tag=>tag.includes('href="'+href+'"'))){
+      assert(mode==="plan","Missing next step on "+path);
+      reconcile=true;
+      break;
+    }
   }
+}
+if(mode==="verify"){
   console.log("Verified",Object.keys(steps).length,"guide links on production");
+} else if(reconcile){
+  console.log("A committed next step is missing in production. Retry the tested release before adding links.");
+  if(process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT,"reconcile=true\n");
 } else {
   let choice;
   if(!alreadyChangedToday()){
