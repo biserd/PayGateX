@@ -19,7 +19,7 @@ export async function checkSources(cached,limit=3,retry=false) {
     const previous = cached[url] ?? {};
     const checked = Date.now();
     try {
-      const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(8000),
+      const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(8000),
         headers: previous.etag ? { "If-None-Match": previous.etag } : {} });
       if (response.status === 304) {
         cached[url] = { ...previous, checked, unavailable: false };

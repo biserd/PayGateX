@@ -13,7 +13,7 @@ async function token(account) {
   const body=part({alg:"RS256",typ:"JWT"})+"."+part({iss:account.client_email,iat,exp:iat+900,aud:tokenUrl,
     scope:"https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/analytics.readonly"});
   const signed=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",signer,enc.encode(body));
-  const response=await fetch(tokenUrl,{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),
+  const response=await fetch(tokenUrl,{method:"POST",redirect:"manual",signal:AbortSignal.timeout(10000),
     body:new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion:body+"."+b64(new Uint8Array(signed))})});
   const auth=(await response.json()).access_token;
   if (!auth) throw Error("Google authorization unavailable");
@@ -24,7 +24,7 @@ export async function googleStats(env,now,paths) {
   if (!env.GOOGLE_READONLY_ACCOUNT) return {status:"not connected",indexing:null,opportunities:null,search:null,ga4:null};
   const bearer=await token(JSON.parse(env.GOOGLE_READONLY_ACCOUNT));
   async function post(url,body) {
-    const response=await fetch(url,{method:"POST",redirect:"error",signal:AbortSignal.timeout(12000),
+    const response=await fetch(url,{method:"POST",redirect:"manual",signal:AbortSignal.timeout(12000),
       headers:{"Authorization":"Bearer "+bearer,"Content-Type":"application/json"},body:JSON.stringify(body)});
     if (!response.ok) throw Error("Google data unavailable");
     return response.json();
