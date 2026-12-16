@@ -2,5 +2,9 @@
   "/docs/seller/dashboard": {
     "href": "/tools/openapi-to-x402",
     "label": "Check your OpenAPI operation before importing it"
+  },
+  "/docs/seller/testnet-demo": {
+    "href": "/tools/x402-validator",
+    "label": "Inspect an x402 endpoint before signing"
   }
 }
