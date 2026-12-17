@@ -6,5 +6,9 @@
   "/docs/seller/testnet-demo": {
     "href": "/tools/x402-validator",
     "label": "Inspect an x402 endpoint before signing"
+  },
+  "/docs/seller/buyer-payments": {
+    "href": "/tools/x402-payment-simulator",
+    "label": "Practice payment recovery in the simulator"
   }
 }
