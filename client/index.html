@@ -23,26 +23,6 @@
     <meta name="theme-color" content="#2563EB" />
     <meta name="msapplication-TileColor" content="#2563EB" />
     
-    <!-- Google Analytics (gtag.js) -->
-    <script>
-      if (window.location.origin === 'https://paygate402.com' && /^\/(?:$|about$|faq$|directory$|docs(?:\/|$)|tools\/)/.test(window.location.pathname)
-        && !window.location.search && !window.location.hash) {
-        const tag = document.createElement('script');
-        tag.async = true;
-        tag.src = 'https://www.googletagmanager.com/gtag/js?id=G-37XNGFDSN4';
-        window.dataLayer = window.dataLayer || [];
-        function gtag() { window.dataLayer.push(arguments); }
-        window.paygateToolEvent = function (event) {
-          if (['terms_inspected', 'simulation_completed', 'manifest_exported', 'pricing_edited'].includes(event)) {
-            gtag('event', event, { page_location: location.origin + location.pathname, page_referrer: '' });
-          }
-        };
-        gtag('js', new Date());
-        gtag('config', 'G-37XNGFDSN4', { page_referrer: '', page_location: location.origin + location.pathname });
-        document.head.appendChild(tag);
-      }
-    </script>
-    
     <!-- Canonical URL -->
     <link rel="canonical" href="https://paygate402.com/" />
     

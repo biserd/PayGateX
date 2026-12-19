@@ -59,6 +59,7 @@ export default function Landing() {
               })}
             </div>
             <p className="mt-7 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+              <a href="/tools/x402-pricing-calculator" className="font-semibold text-blue-700 underline underline-offset-4">Calculate your price per API call</a>
               <a href="/docs/seller/dashboard" className="font-semibold text-blue-700 underline underline-offset-4">Publish your first API from the Dashboard</a>
               <a href="/docs/seller/api" className="font-semibold text-blue-700 underline underline-offset-4">Automate setup from CI</a>
             </p>

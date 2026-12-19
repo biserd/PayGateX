@@ -93,6 +93,11 @@ export default function PrivacyPolicy() {
                 We use those categories to measure sign-ins, sandbox calls, and first publishes. Conversion reports exclude
                 your email, sign-in link, wallet address, and API configuration.
               </p>
+              <p className="mt-3">
+                On public pages Google Analytics measures page visits, referring sites, recognized campaigns and tool actions.
+                We omit query strings, fragments and calculator inputs from those events. If you continue from the calculator,
+                this browser can carry your price into a new draft for 20 minutes. Anyone you share an estimate link with can read its numbers.
+              </p>
             </section>
 
             <section>

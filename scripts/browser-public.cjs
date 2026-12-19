@@ -6,6 +6,7 @@ const nextSteps = require("../client/src/docs/next-steps.json");
 (async () => {
   const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe",headless:true});
   try {
+    await require("./browser-pricing.cjs")(browser);
     const page = await browser.newPage({viewport:{width:390,height:844}});
     const errors = [];
     page.on("pageerror", e => errors.push(e.message));

@@ -15,19 +15,28 @@ const until=async (r,n=1100)=>{while(n--){if(child.exitCode!==null)throw Error("
   try{
     await until(/Console: /);
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe",headless:true});
-    page=await browser.newPage({viewport:{width:390,height:844}});
+    const context=await browser.newContext({viewport:{width:390,height:844}});
+    page=await context.newPage();
     await page.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-    page.setDefaultTimeout(12000);
+    page.setDefaultTimeout(30000);
     const button=name=>page.getByRole("button",{name,exact:true});
-    await page.goto(origin+"/auth");
+    await page.goto(origin+"/tools/x402-pricing-calculator");
+    await page.getByLabel(/Price per call/).fill("0.034");
+    await button("Use this price with my API").click();
+    await page.getByText(/New API at 0.034/).waitFor();
     await page.locator('input[type="email"]').fill("sandbox_seller@example.test");
     await page.locator('input[type="email"]').press("Enter");
     const link=await until(/Local sign-in link for sandbox_seller@example.test: (\S+)/,150);
+    page=await context.newPage();
+    await page.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    page.setDefaultTimeout(30000);
     await page.goto(link[1]);
     const options=page.locator('select[aria-label="Select an operation"]');
     await options.waitFor();
     await page.waitForFunction(()=>document.querySelectorAll("select[aria-label] option").length>=3);
-    console.log("PASS local email request and automatic redemption");
+    assert.equal(await page.getByLabel(/Price per call/).inputValue(),"0.034");
+    assert.equal(await page.getByLabel(/Payout wallet/).inputValue(),"");
+    console.log("PASS calculator, local email and cross-tab price on automatic redemption");
     const label=(await options.locator("option").allTextContents()).find(l=>l.includes("weather_forecast"));
     await options.selectOption({label});
     await button("1. Connect and price").click();
@@ -95,6 +104,7 @@ const until=async (r,n=1100)=>{while(n--){if(child.exitCode!==null)throw Error("
     assert.equal((await page.request.get(origin+"/services/"+id)).status(),404);
     console.log("PASS desktop update price, pause and public removal");
   }catch(e){
+    console.error(e.stack?.match(/browser-seller\.cjs:\d+:\d+/)?.[0] ?? "browser test");
     console.error(e.message.split("\n")[0].replace(/#token=.*/,""));
     process.exitCode=1;
   }finally{if(browser)await browser.close(); child.kill();}

@@ -1,3 +1,4 @@
+import { pendingPrice } from "@/lib/price-handoff";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Coins, Mail } from "lucide-react";
 import { useLocation } from "wouter";
@@ -23,6 +24,7 @@ async function postEmail(path: "request" | "redeem", body: { email: string } | {
 export default function AuthPage() {
   const { user } = useAuth();
   const [, navigate] = useLocation();
+  const [price] = useState(pendingPrice);
   const [token, setToken] = useState(linkToken);
   const [email, setEmail] = useState("");
   const [sentTo, setSentTo] = useState("");
@@ -101,6 +103,9 @@ export default function AuthPage() {
           <h1 className="text-3xl font-semibold tracking-tight" role={token ? "status" : undefined}>
             {token ? "Signing you in…" : sentTo && !error ? "Check your email" : "Sign in to PayGate402"}
           </h1>
+          {price && !token && <p className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-950">
+            New API at {price} test USDC per call. Open the email link in this browser to keep your price for up to 20 minutes.
+          </p>}
           {token ? null : sentTo && !error ? (
             <div className="mt-3 space-y-5" role="status">
               <p className="leading-relaxed text-slate-600">We sent a one-time link to <strong className="break-all text-slate-900">{sentTo}</strong>. It expires in 15 minutes.</p>

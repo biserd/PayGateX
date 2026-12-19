@@ -4,19 +4,16 @@ import { PublicHeader } from "@/components/public-header";
 import { Footer } from "@/components/Footer";
 import { useSEO } from "@/hooks/use-seo";
 import { publicDemo, publicDemoForecast } from "@shared/public-demo";
-import { defaults, economics } from "@shared/economics";
+import { PricingCalculator } from "@/components/pricing-calculator";
+import { measure } from "@/lib/public-analytics";
 import { parseSpec, report } from "@shared/operation-preview";
 import { sandboxArguments } from "@/lib/test-arguments";
 
-// Only fixed event names. No visitor inputs, URLs, manifest contents or amounts.
-function measure(event: "terms_inspected" | "simulation_completed" | "manifest_exported" | "pricing_edited") {
-  (window as Window & {paygateToolEvent?:(name:string)=>void}).paygateToolEvent?.(event);
-}
 const tools = [
   ["x402-validator","x402 endpoint validator","Inspect public payment terms with a single GET request. No wallet or payment is required."],
   ["x402-payment-simulator","x402 payment simulator","Step through a synthetic weather purchase and recover its receipt. Everything runs in this browser."],
   ["openapi-to-x402","OpenAPI to x402 converter","Preview supported operations and export a testnet draft. Your document stays in this tab."],
-  ["x402-pricing-calculator","API pricing calculator","Estimate monthly seller and platform contributions in USD. All inputs are hypothetical."],
+  ["x402-pricing-calculator","API pricing calculator","Find your break-even price per API call, compare pricing models and try a free sandbox request before signing in."],
 ];
 const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal";
 const button = "rounded-lg bg-blue-700 px-5 py-3 font-semibold text-white disabled:opacity-50";
@@ -114,43 +111,20 @@ function Converter() {
   </div>;
 }
 
-const labels = {
-  price: "Price per delivery", calls: "Monthly attempts", upstream: "Upstream per success", infrastructure: "Infrastructure per attempt",
-  facilitator: "Facilitator per attempt", feePercent: "Platform fee (%)", fixedFee: "Fixed fee per delivery",
-  subscription: "Subscription per month", failurePercent: "Failure rate (%)", failedCost: "Upstream per failure",
-  monitoring: "Monthly monitoring", support: "Monthly support", refunds: "Monthly seller refunds",
-};
-function Calculator() {
-  const [inputs, change] = useState(defaults);
-  const [edited, setEdited] = useState(false);
-  let totals;
-  try { totals = economics(inputs); }
-  catch (error) { totals = { "Check inputs": (error as Error).message }; }
-  return <div className="space-y-5"><div className="grid gap-4 sm:grid-cols-2">
-    {(Object.keys(labels) as (keyof typeof labels)[]).map(key => <label key={key} className="text-sm font-medium">{labels[key]}
-      <input className={field} inputMode="decimal" value={inputs[key]} onChange={e => {
-        if (!edited) { measure("pricing_edited"); setEdited(true); }
-        change({ ...inputs, [key]: e.target.value });
-      }} /></label>)}
-    </div><dl className="rounded-xl bg-slate-950 p-5 text-white" aria-live="polite">
-      {Object.entries(totals).map(([label,value]) => <div key={label} className="flex flex-wrap justify-between gap-2 py-1">
-        <dt>{label}</dt><dd className="break-all font-mono">{value}</dd></div>)}</dl>
-    <p className="text-sm text-slate-600">Only successful deliveries are billable in this model. Include AI and browser costs in upstream costs. Adjust the facilitator input for free allowances or paid settlement. Platform fees are illustrative.</p></div>;
-}
-
 export default function DeveloperTools() {
   const [path] = useLocation();
   const current = Math.max(0, tools.findIndex(([slug]) => path === "/tools/" + slug));
   const [slug, title, description] = tools[current];
-  useSEO({ title, description, path: "/tools/" + slug });
-  const Content = [Validator, Simulator, Converter, Calculator][current];
+  useSEO({ title: current === 3 ? "API Pricing Calculator – How Much Should You Charge Per Call?" : title, description, path: "/tools/" + slug });
+  const Content = [Validator, Simulator, Converter, PricingCalculator][current];
   return <div className="min-h-screen bg-slate-50 text-slate-950"><PublicHeader />
-    <main className="mx-auto max-w-4xl space-y-7 px-4 py-10 sm:px-8 sm:py-16">
+    <main className={"mx-auto "+(current === 3 ? "max-w-6xl": "max-w-4xl")+" space-y-6 px-4 py-7 sm:px-8 sm:py-10"}>
       <nav aria-label="Developer tools" className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold">
         {tools.map(([key], i) => <a key={key} className="text-blue-700 aria-[current=page]:underline" aria-current={key === slug ? "page" : undefined}
           href={"/tools/"+key}>{["Validator","Simulator","OpenAPI converter","Pricing calculator"][i]}</a>)}</nav>
       <header><h1 className="text-4xl font-semibold tracking-tight">{title}</h1><p className="mt-3 text-lg text-slate-600">{description}</p></header>
+      {current === 3 ? <Content /> : <>
       <section className="min-w-0 rounded-2xl border bg-white p-5 shadow-sm sm:p-8"><Content /></section>
-      <a href="/docs/seller/dashboard" className="inline-block font-semibold text-blue-700 underline">Connect an API to PayGate402</a>
+      <a href="/docs/seller/dashboard" className="inline-block font-semibold text-blue-700 underline">Connect an API to PayGate402</a></>}
     </main><Footer /></div>;
 }

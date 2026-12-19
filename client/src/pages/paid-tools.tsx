@@ -1,3 +1,5 @@
+import { pendingPrice, forgetPrice } from "@/lib/price-handoff";
+import { publicDemo, publicDemoSchema } from "@shared/public-demo";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SellerLayout } from "@/components/seller-layout";
@@ -59,7 +61,12 @@ export default function PaidTools() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [selected, select] = useState<SellerOperation>();
-  const [draft, setDraft] = useState(empty);
+  const [estimate, setEstimate] = useState(pendingPrice);
+  const [draft, setDraft] = useState<OperationInput>(() => estimate ? { ...empty, price: estimate } : empty);
+  function finishEstimate() {
+    if (estimate) forgetPrice(estimate);
+    setEstimate(undefined);
+  }
   const [schema, setSchema] = useState(pretty(empty.inputSchema));
   const [mappings, setMappings] = useState("[]");
   const [authType, setAuthType] = useState<"keep" | UpstreamAuth["type"]>("none");
@@ -70,7 +77,7 @@ export default function PaidTools() {
   const [sampleError, setSampleError] = useState("");
   const sampleEditor = useRef<HTMLTextAreaElement>(null);
   const operationPicker = useRef<HTMLSelectElement>(null);
-  const [choosing, setChoosing] = useState(true);
+  const [choosing, setChoosing] = useState(!estimate);
   const [openapi, setOpenapi] = useState(false);
   const [document, setDocument] = useState("");
   const preview = useMemo(() => {
@@ -101,6 +108,9 @@ export default function PaidTools() {
     setDraft(current => ({ ...current, [k]: v }));
   }
   function load(op?: SellerOperation) {
+    finishEstimate();
+    setOpenapi(false);
+    setDocument("");
     setChoosing(false);
     select(op);
     const d: OperationInput = op ? {
@@ -139,6 +149,7 @@ export default function PaidTools() {
       if (payoutChanged && !window.confirm("Change the Base Sepolia payout wallet to " + draft.payTo + "?")) return;
       const op = await send<SellerOperation>(selected ? "PUT" : "POST", selected ? `${api}/${selected.id}` : api,
         { config, auth, revision: selected?.revision, confirmPayTo: payoutChanged ? draft.payTo : undefined });
+      finishEstimate();
       setSecret("");
       setAuthType(op.hasAuth ? "keep" : "none");
       setTest(undefined);
@@ -221,6 +232,27 @@ export default function PaidTools() {
           {drafts.length > 3 && <p className="border-t py-3 text-sm text-slate-600">Use the operation menu above to see all {drafts.length} drafts.</p>}
         </section>
       ) : <>
+      {estimate && !selected && <section className="space-y-2 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
+        <h2 className="font-semibold">New draft · {draft.price} test USDC per call</h2>
+        <p>Your calculator price is editable below. Connect your endpoint or use the synthetic forecast. Enter your own Base Sepolia wallet to save.</p>
+        <div className="flex flex-wrap items-center gap-4">
+          {!draft.name && !draft.url && !document && !secret && <button className="font-semibold text-blue-800 underline" onClick={()=>{
+            const demo: OperationInput = {
+              ...empty, price: draft.price, name: "my_forecast", description: publicDemo.description, category: "Weather",
+              url: "https://paygate402.com" + publicDemo.upstreamPath, inputSchema: publicDemoSchema,
+              mappings: [{ input:"city", in:"query", name:"city" }, { input:"days", in:"query", name:"days" }],
+              payTo: draft.payTo,
+            };
+            setDraft(demo);
+            setOpenapi(false);
+            setSchema(pretty(demo.inputSchema));
+            setMappings(pretty(demo.mappings));
+            setAuthType("none");
+            setSecret("");
+          }}>Fill with sample forecast</button>}
+          <button className="underline" onClick={()=>{ load(); setChoosing(true); }}>Discard and return to Dashboard</button>
+        </div>
+      </section>}
       <nav aria-label="Setup steps" className="flex flex-wrap gap-2">
         {[["Connect and price", 1], ["Run a sandbox call", 2], ["Publish and monitor", 3]].map(([label, n]) =>
           <Button key={n} aria-current={step === n ? "step" : undefined} variant="outline"
