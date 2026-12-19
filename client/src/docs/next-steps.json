@@ -14,5 +14,9 @@
   "/docs/seller/openapi": {
     "href": "/docs/seller/dashboard",
     "label": "Test your operation in the Dashboard"
+  },
+  "/docs/seller/api-monetization": {
+    "href": "/tools/x402-pricing-calculator",
+    "label": "Estimate costs for your own API traffic"
   }
 }
