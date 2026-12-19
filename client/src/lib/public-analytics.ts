@@ -5,8 +5,21 @@ const measurement = "G-37XNGFDSN4";
 type Action = "pricing_edited" | "sample_started" | "sample_completed" | "sample_failed"
   | "setup_started" | "estimate_shared" | "terms_inspected" | "simulation_completed" | "manifest_exported";
 
-let send: ((event: Action) => void) | undefined;
+let send: ((event: Action, done?: () => void) => void) | undefined;
 export function measure(event: Action) { send?.(event); }
+
+// A hard navigation can discard queued events. Let the Google tag flush the
+// handoff, but keep sign-in available even if tracking is blocked.
+export function trackSetup() {
+  if (!send) return;
+  const emit = send;
+  return new Promise<void>(resolve => {
+    const timer = setTimeout(resolve, 500);
+    try {
+      emit("setup_started", () => { clearTimeout(timer); resolve(); });
+    } catch { clearTimeout(timer); resolve(); }
+  });
+}
 
 // Only public documents. Never install the Google tag on a sign-in or seller page.
 // Record action names, never form values, free text, prices or full referral URLs.
@@ -41,10 +54,10 @@ export function startPublicAnalytics() {
     ...(campaign !== "none" ? { campaign_name: campaign } : {}),
   });
   const seen = new Set<Action>();
-  send = event => {
-    if (seen.has(event)) return;
+  send = (event, done) => {
+    if (seen.has(event)) { done?.(); return; }
     seen.add(event);
-    tag("event", event, page);
+    tag("event", event, done ? { ...page, event_callback: done, event_timeout: 450 } : page);
   };
   const script = document.createElement("script");
   script.async = true;

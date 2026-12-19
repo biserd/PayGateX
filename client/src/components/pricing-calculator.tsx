@@ -4,7 +4,7 @@ import { defaults, economics } from "@shared/economics";
 import { money } from "@shared/paygate";
 import { publicDemo, publicDemoForecast } from "@shared/public-demo";
 import { estimateUrl, rememberPrice, sharedEstimate } from "@/lib/price-handoff";
-import { measure } from "@/lib/public-analytics";
+import { measure, trackSetup } from "@/lib/public-analytics";
 import { useAuth } from "@/hooks/use-auth";
 
 const presets = [
@@ -74,9 +74,9 @@ function Sample({price}: {price:string}) {
     </button>}
     {state==="ready" && <p className="text-sm leading-5 text-slate-300">Try a synthetic forecast at your price. No sign-in, wallet or payment.</p>}
     <button className={state==="ok" ? primary : "inline-flex items-center gap-2 py-2 text-sm font-semibold text-blue-200 underline underline-offset-4"}
-      onClick={()=>{
+      onClick={async()=>{
         if (!rememberPrice(price) && !blocked) { warn(true); return; }
-        measure("setup_started");
+        await trackSetup();
         location.assign(user ? "/dashboard" : "/auth");
       }}>
       {blocked ? "Continue without saving price" : "Use this price with my API"} <ArrowRight size={16}/>

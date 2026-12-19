@@ -71,9 +71,23 @@ module.exports = async function pricing(browser) {
     await page.waitForFunction(()=>document.querySelector('input')?.value==="0.037501");
     assert.equal(page.url(),origin+calc);
     assert(!JSON.stringify(await actions()).includes("0.037501"));
+    // Hold the callback until the event is observed. On mobile leave the
+    // tag silent to exercise the fallback used with an ad blocker.
+    if (width===1280) {
+      await page.evaluate(()=>{
+        window.dataLayer.push = function(item) {
+          if (item[1]==="setup_started" && typeof item[2].event_callback==="function") {
+            sessionStorage.setItem("setup","observed");
+            item[2].event_callback();
+          }
+          return Array.prototype.push.call(this,item);
+        };
+      });
+    }
     await button("Use this price with my API").click();
     await page.getByText(/New API at 0.037501/).waitFor();
     assert.equal((await actions()).length,0);
+    if(width===1280) assert.equal(await page.evaluate(()=>sessionStorage.getItem("setup")),"observed");
     signedIn=true;
     const next=await ctx.newPage();
     await next.goto(origin+"/dashboard");
