@@ -18,5 +18,9 @@
   "/docs/seller/api-monetization": {
     "href": "/tools/x402-pricing-calculator",
     "label": "Estimate costs for your own API traffic"
+  },
+  "/docs/seller/api": {
+    "href": "/docs/seller/openapi",
+    "label": "Map inputs from an OpenAPI operation"
   }
 }
