@@ -22,5 +22,9 @@
   "/docs/seller/api": {
     "href": "/docs/seller/openapi",
     "label": "Map inputs from an OpenAPI operation"
+  },
+  "/docs/seller/discovery": {
+    "href": "/directory",
+    "label": "Browse published HTTP endpoints and MCP tools"
   }
 }
