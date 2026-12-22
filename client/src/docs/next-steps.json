@@ -26,5 +26,9 @@
   "/docs/seller/discovery": {
     "href": "/directory",
     "label": "Browse published HTTP endpoints and MCP tools"
+  },
+  "/docs/seller/recovery": {
+    "href": "/tools/x402-payment-simulator",
+    "label": "Try recovering a simulated payment"
   }
 }
