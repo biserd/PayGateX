@@ -30,5 +30,9 @@
   "/docs/seller/recovery": {
     "href": "/tools/x402-payment-simulator",
     "label": "Try recovering a simulated payment"
+  },
+  "/docs/seller/costs": {
+    "href": "/docs/seller/dashboard",
+    "label": "Set your price and run a sandbox call"
   }
 }
