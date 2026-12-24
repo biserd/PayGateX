@@ -34,5 +34,9 @@
   "/docs/seller/costs": {
     "href": "/docs/seller/dashboard",
     "label": "Set your price and run a sandbox call"
+  },
+  "/docs/seller/inspect": {
+    "href": "/docs/seller/testnet-demo",
+    "label": "Try the forecast over HTTP and MCP"
   }
 }
